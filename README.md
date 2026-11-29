@@ -52,7 +52,7 @@ Le workflow GitHub Pages utilise Node et React, conserve son horaire de rafraîc
 - Compensation en jours depuis Membres : tous les VIP actifs au lancement ou membres sélectionnés. Prolongation de l’échéance (ou départ du jour courant si expirée), historique sans encaissement ni renouvellement, reprise dans le même onglet sans double attribution après interruption.
 - Publication automatique des tirages toutes les dix minutes pendant une session ouverte, après activation dans Tirages. Historique vérifié sur le serveur avant toute publication automatique.
 - Export Excel des membres et export CSV des transactions ; reçus imprimables en PDF.
-- Support : messages, images JPEG, audio WAV mono à 8 kHz, enregistrement limité à 30 secondes. Nettoyage des conversations ouvertes inactives depuis 15 jours, comme dans la version précédente.
+- Support : messages, images JPEG, audio WAV mono à 8 kHz, enregistrement limité à 30 secondes. À l’ouverture du dashboard, les conversations ouvertes ou traitées inactives depuis 15 jours sont supprimées avec leurs messages et pièces jointes. Les stories Communauté expirent après 24 heures et seules leurs statistiques anonymes sont conservées après le nettoyage.
 - Thème clair/sombre et mise en page mobile.
 
 Google Analytics utilise la propriété GA4 `503828194` et le scope `analytics.readonly`. Activer Google Analytics Data API et donner au compte administrateur l’accès à la propriété. Le jeton OAuth reste en mémoire.

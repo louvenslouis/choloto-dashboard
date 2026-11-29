@@ -5,6 +5,7 @@ export const auth = {
     email: "admin@example.test",
     displayName: "Administration",
     getIdToken: async () => "fixture-token",
+    getIdTokenResult: async () => ({ issuedAtTime: new Date().toUTCString() }),
   },
 };
 export const db = {};

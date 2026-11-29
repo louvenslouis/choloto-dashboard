@@ -5,6 +5,7 @@ const mocks = vi.hoisted(() => ({
   user: null as unknown,
   allowed: true,
   cleanupCommunity: vi.fn(),
+  cleanupSupport: vi.fn(),
   logout: vi.fn(),
   callback: null as null | ((user: unknown) => void),
 }));
@@ -24,7 +25,9 @@ vi.mock("../services/firebase", () => ({
 vi.mock("../services/OfficialProvider", () => ({
   OfficialProvider: ({ children }: { children: unknown }) => children,
 }));
-vi.mock("../services/support", () => ({ cleanExpiredSupport: async () => {} }));
+vi.mock("../services/support", () => ({
+  cleanExpiredSupport: mocks.cleanupSupport,
+}));
 vi.mock("../services/vipBadges", () => ({
   useVipBadgeTiers: () => ({ tiers: [], loading: false, error: "" }),
 }));
@@ -37,6 +40,7 @@ beforeEach(() => {
   mocks.allowed = true;
   mocks.logout.mockReset();
   mocks.cleanupCommunity.mockReset();
+  mocks.cleanupSupport.mockReset();
 });
 it("protège une route privée sans session", async () => {
   render(
@@ -49,6 +53,7 @@ it("protège une route privée sans session", async () => {
   ).toBeVisible();
   expect(screen.queryByText("Transactions")).not.toBeInTheDocument();
   expect(mocks.cleanupCommunity).not.toHaveBeenCalled();
+  expect(mocks.cleanupSupport).not.toHaveBeenCalled();
 });
 it("vérifie les autorisations lors de la restauration d’une session", async () => {
   mocks.user = { uid: "not-admin", email: "reader@example.test" };
@@ -61,6 +66,7 @@ it("vérifie les autorisations lors de la restauration d’une session", async (
   await waitFor(() => expect(mocks.logout).toHaveBeenCalled());
   expect(await screen.findByText("Accès administrateur requis.")).toBeVisible();
   expect(mocks.cleanupCommunity).not.toHaveBeenCalled();
+  expect(mocks.cleanupSupport).not.toHaveBeenCalled();
 });
 it("affiche les paramètres pour un administrateur autorisé", async () => {
   mocks.user = {
@@ -94,9 +100,18 @@ it("conserve l’écran monté lors du renouvellement du jeton", async () => {
     </MemoryRouter>,
   );
   const heading = await screen.findByRole("heading", { name: "Apparence" });
+  await waitFor(() =>
+    expect(mocks.cleanupSupport).toHaveBeenCalledWith("admin"),
+  );
   await act(async () => {
     mocks.callback?.(mocks.user);
   });
   expect(screen.getByRole("heading", { name: "Apparence" })).toBe(heading);
   await waitFor(() => expect(mocks.cleanupCommunity).toHaveBeenCalledTimes(1));
+  expect(mocks.cleanupSupport).toHaveBeenCalledTimes(1);
+  await act(async () => {
+    window.dispatchEvent(new Event("online"));
+  });
+  await waitFor(() => expect(mocks.cleanupCommunity).toHaveBeenCalledTimes(2));
+  expect(mocks.cleanupSupport).toHaveBeenCalledTimes(2);
 });

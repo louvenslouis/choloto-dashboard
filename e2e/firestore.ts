@@ -245,6 +245,7 @@ export const documentId = () => "__name__";
 export const or = (...filters: unknown[][]) => ["or", ...filters];
 export const orderBy = (...args: unknown[]) => args;
 export const limit = (...args: unknown[]) => args;
+export const startAfter = (...args: unknown[]) => ["startAfter", ...args];
 export const Timestamp = {
   now: () => stamp,
   fromDate: (date: Date) => ({ toDate: () => date }),
@@ -329,8 +330,30 @@ export const getCountFromServer = async (ref: {
   }
   return { data: () => ({ count: ref.path === "user" ? 1248 : 3 }) };
 };
-export const getDocsFromServer = async (ref: { path: string }) =>
-  snapshot(ref.path);
+export const getDocsFromServer = async (ref: {
+  path: string;
+  filters?: unknown[][];
+}) => {
+  const result = snapshot(ref.path);
+  if (ref.path === "support_conversations") {
+    result.docs = result.docs.filter((entry) =>
+      (ref.filters ?? []).every(([field, op, value]) => {
+        const data = entry.data();
+        if (field === "status" && op === "==") return data.status === value;
+        if (field === "status" && op === "in")
+          return (value as string[]).includes(data.status as string);
+        if (field === "updated_at" && op === "<=") {
+          const stamp = data.updated_at as { toDate(): Date } | undefined;
+          return (
+            !!stamp && stamp.toDate() <= (value as { toDate(): Date }).toDate()
+          );
+        }
+        return true;
+      }),
+    );
+  }
+  return { ...result, size: result.docs.length, empty: !result.docs.length };
+};
 export const getDocs = getDocsFromServer;
 export const addDoc = async () => {
   throw new Error("Écriture désactivée dans les tests navigateur.");

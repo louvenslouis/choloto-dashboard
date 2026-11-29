@@ -1,17 +1,14 @@
 import {
   collection,
   doc,
-  getDocs,
-  getDocsFromServer,
-  where,
-  Timestamp,
-  limit,
-  query,
   runTransaction,
   serverTimestamp,
-  writeBatch,
 } from "firebase/firestore";
 import { auth, db } from "./firebase";
+import {
+  cleanInactiveConversations,
+  removeSupportConversation,
+} from "./supportRetention";
 export type Attachment = {
   base64: string;
   mime_type: string;
@@ -151,26 +148,13 @@ export async function editMessage(
   });
 }
 export async function deleteConversation(id: string) {
-  const ref = doc(db, "support_conversations", id);
-  await runTransaction(db, async (tx) => {
-    if ((await tx.get(ref)).exists()) tx.update(ref, { status: "deleting" });
-  });
-  for (;;) {
-    const messages = await getDocs(
-      query(collection(ref, "messages"), limit(100)),
-    );
-    if (messages.empty) break;
-    const batch = writeBatch(db);
-    messages.docs.forEach((m) => {
-      batch.delete(doc(collection(m.ref, "attachments"), "image"));
-      batch.delete(doc(collection(m.ref, "attachments"), "audio"));
-      batch.delete(m.ref);
-    });
-    await batch.commit();
-  }
-  const batch = writeBatch(db);
-  batch.delete(ref);
-  await batch.commit();
+  const uid = auth.currentUser?.uid;
+  if (!uid) throw new Error("Reconnectez-vous.");
+  await removeSupportConversation(
+    doc(db, "support_conversations", id),
+    auth,
+    uid,
+  );
 }
 
 export async function deleteMessage(
@@ -206,48 +190,6 @@ export async function deleteMessage(
   });
 }
 
-export async function cleanExpiredSupport(uid: string) {
-  const cutoff = Timestamp.fromMillis(Date.now() - 15 * 86400000);
-  while (auth.currentUser?.uid === uid) {
-    const conversations = await getDocsFromServer(
-      query(
-        collection(db, "support_conversations"),
-        where("status", "==", "open"),
-        where("updated_at", "<=", cutoff),
-        limit(20),
-      ),
-    );
-    if (conversations.empty) return;
-    for (const conversation of conversations.docs) {
-      if (auth.currentUser?.uid !== uid) return;
-      for (;;) {
-        const messages = await getDocsFromServer(
-          query(
-            collection(conversation.ref, "messages"),
-            where("created_at", "<=", cutoff),
-            limit(100),
-          ),
-        );
-        if (messages.empty) break;
-        if (auth.currentUser?.uid !== uid) return;
-        const batch = writeBatch(db);
-        messages.docs.forEach((m) => {
-          batch.delete(doc(collection(m.ref, "attachments"), "image"));
-          batch.delete(doc(collection(m.ref, "attachments"), "audio"));
-          batch.delete(m.ref);
-        });
-        await batch.commit();
-      }
-      await runTransaction(db, async (tx) => {
-        const snapshot = await tx.get(conversation.ref);
-        const data = snapshot.data();
-        if (
-          data?.status === "open" &&
-          data.updated_at instanceof Timestamp &&
-          data.updated_at.toMillis() <= cutoff.toMillis()
-        )
-          tx.delete(conversation.ref);
-      });
-    }
-  }
+export function cleanExpiredSupport(uid: string) {
+  return cleanInactiveConversations(db, auth, uid);
 }

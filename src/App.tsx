@@ -47,6 +47,17 @@ const Publications = lazy(() => import("./pages/Publications"));
 const Moderation = lazy(() => import("./pages/CommunityModeration"));
 const Members = lazy(() => import("./pages/Members"));
 const Support = lazy(() => import("./pages/Support"));
+const dashboardCleanups = {
+  support: (uid: string) =>
+    import("./services/support").then((service) =>
+      service.cleanExpiredSupport(uid),
+    ),
+  community: (uid: string) =>
+    import("./services/communityModeration").then((service) =>
+      service.cleanExpiredCommunity(uid),
+    ),
+};
+
 const links = [
   {
     path: "/dashboard",
@@ -183,23 +194,22 @@ function Shell({ user }: { user: User }) {
   );
   const location = useLocation(),
     action = useAction();
-  const communityOpened = useRef(false);
-  const communityCleaning = useRef(false);
+  const opened = useRef(false);
+  const runningCleanups = useRef(new Set<string>());
   const atHome = location.pathname === "/dashboard";
   useEffect(() => {
     const start = () => {
-      if (communityCleaning.current || document.visibilityState !== "visible")
-        return;
-      communityCleaning.current = true;
-      void import("./services/communityModeration")
-        .then(({ cleanExpiredCommunity }) => cleanExpiredCommunity(user.uid))
-        .catch((error) => console.warn("Community cleanup:", error))
-        .finally(() => {
-          communityCleaning.current = false;
-        });
+      if (document.visibilityState !== "visible") return;
+      for (const [name, clean] of Object.entries(dashboardCleanups)) {
+        if (runningCleanups.current.has(name)) continue;
+        runningCleanups.current.add(name);
+        void clean(user.uid)
+          .catch((error) => console.warn(`Dashboard cleanup (${name}):`, error))
+          .finally(() => runningCleanups.current.delete(name));
+      }
     };
-    if (!communityOpened.current || atHome) start();
-    communityOpened.current = true;
+    if (!opened.current || atHome) start();
+    opened.current = true;
     document.addEventListener("visibilitychange", start);
     window.addEventListener("online", start);
     return () => {
@@ -207,14 +217,6 @@ function Shell({ user }: { user: User }) {
       window.removeEventListener("online", start);
     };
   }, [user.uid, atHome]);
-  const cleanupStarted = useRef(false);
-  useEffect(() => {
-    if (cleanupStarted.current) return;
-    cleanupStarted.current = true;
-    void import("./services/support")
-      .then(({ cleanExpiredSupport }) => cleanExpiredSupport(user.uid))
-      .catch((error) => console.warn("Support cleanup:", error));
-  }, [user.uid]);
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
     localStorage.setItem("choloto-theme", theme);
