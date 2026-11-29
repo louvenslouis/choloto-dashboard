@@ -57,6 +57,8 @@ Le workflow GitHub Pages utilise Node et React, conserve son horaire de rafraîc
 
 Google Analytics utilise la propriété GA4 `503828194` et le scope `analytics.readonly`. Activer Google Analytics Data API et donner au compte administrateur l’accès à la propriété. Le jeton OAuth reste en mémoire.
 
+La rubrique Communauté lit et modère directement dans Firestore. Les statuts et commentaires actifs contiennent l’UID Firebase de leur auteur, masqué dans le fil. Les suspensions et les signalements sont réservés aux accès prévus par les règles. Le nettoyage conserve les totaux sans texte ni UID. Pour activer cette version, publier d’abord les règles Firestore du dépôt de l’application, puis les clients. Aucun déploiement de Cloud Functions n’est requis pour Communauté.
+
 ## Sources
 
 Le code web actif est dans `src/`. Les sources Flutter (`lib/`, `web/`, `android/`, `ios/`, `pubspec.yaml`) restent conservées comme référence de migration, y compris les modifications locales préexistantes. Elles ne font plus partie de la compilation ni du workflow web.

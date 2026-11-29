@@ -9,7 +9,7 @@ export default defineConfig({
       name: "community-moderation-fixture",
       configureServer(server) {
         server.middlewares.use(
-          "/fixture/communityModeration",
+          "/fixture/community-actions",
           (_request, response) => {
             response.setHeader("Content-Type", "application/json");
             response.end(
@@ -24,6 +24,10 @@ export default defineConfig({
   ],
   resolve: {
     alias: [
+      {
+        find: /^(\.\.\/|\.\/)?services\/communityModeration$/,
+        replacement: local("./communityModeration.ts"),
+      },
       {
         find: /^(\.\.\/|\.\/)?services\/firebase$|^\.\/firebase$/,
         replacement: local("./firebase.ts"),

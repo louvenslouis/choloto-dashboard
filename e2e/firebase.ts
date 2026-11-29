@@ -16,6 +16,4 @@ export const authorizeAnalytics = async () => {};
 export const getAnalyticsToken = () => null;
 
 export const adminCallableUrl = (name: string, region: string) =>
-  name === "communityModeration"
-    ? "/fixture/communityModeration"
-    : `https://${region}-choloto-6aa5b.cloudfunctions.net/${name}`;
+  `https://${region}-choloto-6aa5b.cloudfunctions.net/${name}`;

@@ -84,11 +84,7 @@ function useModerationPage<T extends { id: string; expiresAt?: number }>(
       try {
         const action =
           view === "comments" || view === "suspensions" ? view : "posts";
-        const result: {
-          items: T[];
-          nextCursor: string | null;
-          serverTime?: number;
-        } = await moderate(action, {
+        const result = await moderate(action, {
           ...(view === "comments" ? { id: postId } : {}),
           ...(view === "reported" ? { reported: true } : {}),
           cursor: after,
@@ -102,7 +98,7 @@ function useModerationPage<T extends { id: string; expiresAt?: number }>(
           const list = after
             ? new Map(old.map((item) => [item.id, item]))
             : new Map<string, T>();
-          for (const item of result.items) {
+          for (const item of result.items as T[]) {
             if (item.expiresAt == null) list.set(item.id, item);
             else if (item.expiresAt + offset > receivedAt)
               list.set(item.id, {

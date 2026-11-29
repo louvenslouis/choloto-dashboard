@@ -20,7 +20,7 @@ for (const mobile of [false, true]) {
       reportCount = 2,
       until = 0;
     const actions: string[] = [];
-    await page.route("**/communityModeration", async (route) => {
+    await page.route("**/fixture/community-actions", async (route) => {
       const d = route.request().postDataJSON().data;
       expect(route.request().headers().authorization).toMatch(/^Bearer /);
       const post = {
@@ -156,7 +156,7 @@ test("la publication et son dialogue disparaissent à l’échéance serveur", a
   const browserTime = serverTime - 12 * 60 * 60 * 1000;
   await page.clock.install({ time: browserTime });
   await page.clock.pauseAt(browserTime + 1000);
-  await page.route("**/communityModeration", (route) =>
+  await page.route("**/fixture/community-actions", (route) =>
     route.fulfill({
       json: {
         result: {
@@ -191,26 +191,26 @@ test("la publication et son dialogue disparaissent à l’échéance serveur", a
   await expect(page.getByText("Aucun élément")).toBeVisible();
 });
 
-test("l’ouverture du dashboard traite tous les lots expirés en arrière-plan", async ({
+test("le dashboard relance le nettoyage à l’ouverture et à la reconnexion", async ({
   page,
 }) => {
-  let batches = 0;
-  await page.route("**/communityModeration", async (route) => {
+  let runs = 0;
+  await page.route("**/fixture/community-actions", async (route) => {
     const data = route.request().postDataJSON().data;
     expect(data).toEqual({ action: "purgeExpired" });
     expect(route.request().headers().authorization).toMatch(/^Bearer /);
-    batches++;
-    await route.fulfill({ json: { result: { hasMore: batches === 1 } } });
+    runs++;
+    await route.fulfill({ json: { result: { hasMore: false } } });
   });
   await page.goto("/settings");
   await expect(page.getByRole("heading", { name: "Apparence" })).toBeVisible();
-  await expect.poll(() => batches, { timeout: 4000 }).toBe(2);
+  await expect.poll(() => runs, { timeout: 4000 }).toBe(1);
   await page
     .getByRole("link", { name: "Tableau de bord", exact: true })
     .click();
-  await expect.poll(() => batches).toBe(3);
+  await expect.poll(() => runs).toBe(2);
   await page.reload();
-  await expect.poll(() => batches).toBe(4);
+  await expect.poll(() => runs).toBe(3);
   await page.evaluate(() => window.dispatchEvent(new Event("online")));
-  await expect.poll(() => batches).toBe(5);
+  await expect.poll(() => runs).toBe(4);
 });
