@@ -3,7 +3,25 @@ import react from "@vitejs/plugin-react";
 import { fileURLToPath } from "node:url";
 const local = (name: string) => fileURLToPath(new URL(name, import.meta.url));
 export default defineConfig({
-  plugins: [react()],
+  plugins: [
+    react(),
+    {
+      name: "community-moderation-fixture",
+      configureServer(server) {
+        server.middlewares.use(
+          "/fixture/communityModeration",
+          (_request, response) => {
+            response.setHeader("Content-Type", "application/json");
+            response.end(
+              JSON.stringify({
+                result: { hasMore: false, items: [], nextCursor: null },
+              }),
+            );
+          },
+        );
+      },
+    },
+  ],
   resolve: {
     alias: [
       {

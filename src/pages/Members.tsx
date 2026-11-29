@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { NavLink, useLocation } from "react-router-dom";
 import { doc, updateDoc, serverTimestamp } from "firebase/firestore";
 import {
@@ -112,17 +112,39 @@ export default function Members() {
   );
 }
 function Users() {
-  const [view, setView] = useState("cards"),
-    [sort, setSort] = useState("name");
-  const [search, setSearch] = useState(""),
-    [filter, setFilter] = useState("all");
+  const state = useMemberDirectory();
+  const [listView, setListView] = useState(state.list.read);
+  const { view, sort, search, filter } = listView;
+  const latestView = useRef(listView);
+  function changeView(changes: Partial<Omit<typeof listView, "scrollTop">>) {
+    latestView.current = { ...latestView.current, ...changes };
+    state.list.save(latestView.current);
+    setListView(latestView.current);
+  }
   const [selected, setSelected] = useState<Row | null>(null),
     [initialPayment, setInitialPayment] = useState(false);
   const [compensation, setCompensation] = useState(false),
     [filtersOpen, setFiltersOpen] = useState(false),
     [actionsOpen, setActionsOpen] = useState(false);
-  const state = useMemberDirectory(),
-    action = useAction();
+  const action = useAction();
+  useLayoutEffect(() => {
+    if (state.loading || state.error || !state.rows.length) return;
+    window.scrollTo(0, latestView.current.scrollTop);
+    let lastPosition = window.scrollY;
+    const rememberScroll = () => {
+      const position = Math.max(0, window.scrollY);
+      if (position === lastPosition) return;
+      lastPosition = position;
+      latestView.current = { ...latestView.current, scrollTop: position };
+      state.list.save(latestView.current);
+    };
+    window.addEventListener("scroll", rememberScroll, { passive: true });
+    window.addEventListener("pagehide", rememberScroll);
+    return () => {
+      window.removeEventListener("scroll", rememberScroll);
+      window.removeEventListener("pagehide", rememberScroll);
+    };
+  }, [state.loading, state.error, state.rows, state.list]);
   const [historyRevision, setHistoryRevision] = useState(0);
   const { history, error: historyError } = useVipHistory(historyRevision);
   const now = useVipClock(state.rows);
@@ -168,7 +190,7 @@ function Users() {
         <button
           key={value}
           aria-pressed={filter === value}
-          onClick={() => setFilter(String(value))}
+          onClick={() => changeView({ filter: String(value) })}
         >
           {label}
           <span>{state.loading ? "—" : count}</span>
@@ -180,7 +202,7 @@ function Users() {
     <select
       aria-label="Trier les membres"
       value={sort}
-      onChange={(e) => setSort(e.target.value)}
+      onChange={(e) => changeView({ sort: e.target.value })}
     >
       <option value="name">Ordre alphabétique</option>
       <option value="updated_time">Dernière modification</option>
@@ -237,12 +259,12 @@ function Users() {
             aria-label="Rechercher un membre"
             placeholder="Nom, e-mail, téléphone ou code"
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={(e) => changeView({ search: e.target.value })}
           />
           {search && (
             <button
               aria-label="Effacer la recherche"
-              onClick={() => setSearch("")}
+              onClick={() => changeView({ search: "" })}
             >
               <X size={16} />
             </button>
@@ -262,14 +284,14 @@ function Users() {
             <button
               aria-label="Vue cartes"
               aria-pressed={view === "cards"}
-              onClick={() => setView("cards")}
+              onClick={() => changeView({ view: "cards" })}
             >
               <LayoutGrid size={18} />
             </button>
             <button
               aria-label="Vue liste"
               aria-pressed={view === "list"}
-              onClick={() => setView("list")}
+              onClick={() => changeView({ view: "list" })}
             >
               <List size={18} />
             </button>
@@ -333,12 +355,7 @@ function Users() {
         <div className="members-empty">
           <UserRound size={32} />
           <h2>Aucun membre trouvé</h2>
-          <button
-            onClick={() => {
-              setSearch("");
-              setFilter("all");
-            }}
-          >
+          <button onClick={() => changeView({ search: "", filter: "all" })}>
             Réinitialiser
           </button>
         </div>

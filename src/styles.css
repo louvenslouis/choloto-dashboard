@@ -2419,11 +2419,17 @@ main {
   height: 20px;
 }
 .members-main {
+  --members-tabs-height: 2.875rem;
   background: var(--panel);
   min-height: calc(100dvh - 48px);
   padding: 0 var(--page-gutter) var(--section-gap);
 }
 .members-tabs {
+  position: sticky;
+  top: 0;
+  z-index: 6;
+  height: var(--members-tabs-height);
+  background: var(--panel);
   margin: 0 0 14px;
   gap: 0;
 }
@@ -2522,7 +2528,7 @@ dialog:has(.compensation-dialog) {
 }
 .members-toolbar {
   position: sticky;
-  top: 14px;
+  top: var(--members-tabs-height);
   z-index: 5;
   display: flex;
   align-items: center;
@@ -2889,7 +2895,6 @@ dialog:has(.compensation-dialog) {
     border-radius: 16px;
     margin-bottom: 16px;
     overflow: visible;
-    top: 0;
   }
   .members-toolbar .search {
     width: auto;

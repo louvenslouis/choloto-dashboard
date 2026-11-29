@@ -22,6 +22,9 @@ const app = initializeApp({
   measurementId: "G-NGFR8XSQJ5",
 });
 export const auth = getAuth(app);
+export function adminCallableUrl(name: string, region: string) {
+  return `https://${region}-${app.options.projectId}.cloudfunctions.net/${name}`;
+}
 export const db = initializeFirestore(app, {
   localCache: persistentLocalCache({
     tabManager: persistentMultipleTabManager(),

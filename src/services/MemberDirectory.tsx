@@ -7,16 +7,28 @@ import {
 } from "react";
 import { useMatch } from "react-router-dom";
 import { useCollection } from "./data";
+import { createMemberListViewStore } from "./memberListView";
 
 const retention = 30 * 60_000;
 const Directory = createContext<
-  (ReturnType<typeof useCollection> & { refresh: () => void }) | null
+  | (ReturnType<typeof useCollection> & {
+      refresh: () => void;
+      list: ReturnType<typeof createMemberListViewStore>;
+    })
+  | null
 >(null);
 
-export function MemberDirectoryProvider({ children }: { children: ReactNode }) {
+export function MemberDirectoryProvider({
+  uid,
+  children,
+}: {
+  uid: string;
+  children: ReactNode;
+}) {
   const open = Boolean(useMatch("/users"));
   const [retained, setRetained] = useState(open);
   const [revision, setRevision] = useState(0);
+  const [list] = useState(() => createMemberListViewStore(uid));
   const state = useCollection(
     open || retained ? "user" : null,
     "",
@@ -38,7 +50,7 @@ export function MemberDirectoryProvider({ children }: { children: ReactNode }) {
 
   return (
     <Directory.Provider
-      value={{ ...state, refresh: () => setRevision((v) => v + 1) }}
+      value={{ ...state, list, refresh: () => setRevision((v) => v + 1) }}
     >
       {children}
     </Directory.Provider>

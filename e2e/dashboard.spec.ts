@@ -742,6 +742,7 @@ test("navigation mobile par rubrique", async ({ page }) => {
     "BINGO",
     "Prédictions",
     "Croix",
+    "Communauté",
   ]);
   await page.keyboard.press("Tab");
   await expect(types.getByRole("link", { name: "BINGO" })).toBeFocused();
@@ -779,5 +780,5 @@ test("navigation mobile par rubrique", async ({ page }) => {
   );
   await page.setViewportSize({ width: 1024, height: 768 });
   await expect(bar).toBeHidden();
-  await expect(page.locator("aside nav a")).toHaveCount(8);
+  await expect(page.locator("aside nav a")).toHaveCount(9);
 });

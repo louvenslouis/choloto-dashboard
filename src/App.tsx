@@ -24,6 +24,7 @@ import {
   Headphones,
   Users,
   Settings,
+  ShieldCheck,
   LogOut,
   Sun,
   Moon,
@@ -43,6 +44,7 @@ import { Panel, Status, useAction } from "./components/ui";
 const Dashboard = lazy(() => import("./pages/Dashboard"));
 const Draws = lazy(() => import("./pages/Draws"));
 const Publications = lazy(() => import("./pages/Publications"));
+const Moderation = lazy(() => import("./pages/CommunityModeration"));
 const Members = lazy(() => import("./pages/Members"));
 const Support = lazy(() => import("./pages/Support"));
 const links = [
@@ -77,6 +79,12 @@ const links = [
     label: "Service client",
     tab: "Support",
     icon: Headphones,
+  },
+  {
+    path: "/moderation",
+    label: "Modération",
+    publication: "Communauté",
+    icon: ShieldCheck,
   },
   { path: "/users", label: "Membres & Paiements", tab: "Membres", icon: Users },
   { path: "/settings", label: "Paramètres", icon: Settings },
@@ -137,7 +145,7 @@ export default function App() {
     <Boundary>
       {user ? (
         <OfficialProvider key={user.uid} uid={user.uid}>
-          <MemberDirectoryProvider>
+          <MemberDirectoryProvider uid={user.uid}>
             <Shell user={user} />
           </MemberDirectoryProvider>
         </OfficialProvider>
@@ -175,6 +183,30 @@ function Shell({ user }: { user: User }) {
   );
   const location = useLocation(),
     action = useAction();
+  const communityOpened = useRef(false);
+  const communityCleaning = useRef(false);
+  const atHome = location.pathname === "/dashboard";
+  useEffect(() => {
+    const start = () => {
+      if (communityCleaning.current || document.visibilityState !== "visible")
+        return;
+      communityCleaning.current = true;
+      void import("./services/communityModeration")
+        .then(({ cleanExpiredCommunity }) => cleanExpiredCommunity(user.uid))
+        .catch((error) => console.warn("Community cleanup:", error))
+        .finally(() => {
+          communityCleaning.current = false;
+        });
+    };
+    if (!communityOpened.current || atHome) start();
+    communityOpened.current = true;
+    document.addEventListener("visibilitychange", start);
+    window.addEventListener("online", start);
+    return () => {
+      document.removeEventListener("visibilitychange", start);
+      window.removeEventListener("online", start);
+    };
+  }, [user.uid, atHome]);
   const cleanupStarted = useRef(false);
   useEffect(() => {
     if (cleanupStarted.current) return;
@@ -188,6 +220,7 @@ function Shell({ user }: { user: User }) {
     localStorage.setItem("choloto-theme", theme);
   }, [theme]);
   useEffect(() => {
+    if (location.pathname === "/users") return;
     document.documentElement.scrollTop = 0;
     document.querySelector("main")?.scrollTo(0, 0);
   }, [location.pathname]);
@@ -225,7 +258,9 @@ function Shell({ user }: { user: User }) {
               {i === 0 && <span className="nav-label">VUE D’ENSEMBLE</span>}
               {i === 1 && <span className="nav-label">OPÉRATIONS</span>}
               {i === 5 && <span className="nav-label">COMMUNAUTÉ</span>}
-              {i === 7 && <span className="nav-label">OUTILS</span>}
+              {item.path === "/settings" && (
+                <span className="nav-label">OUTILS</span>
+              )}
               <Link
                 to={item.path}
                 aria-label={item.label}
@@ -296,6 +331,7 @@ function Shell({ user }: { user: User }) {
               {memberPaths.map((path) => (
                 <Route key={path} path={path} element={<Members />} />
               ))}
+              <Route path="/moderation" element={<Moderation />} />
               <Route path="/support-inbox" element={<Support />} />
               <Route
                 path="/settings"

@@ -30,7 +30,7 @@ it("réutilise la liste synchronisée, libère l’écoute après 30 minutes et 
   listen.mockReturnValue(stop);
   const app = render(
     <MemoryRouter initialEntries={["/"]}>
-      <MemberDirectoryProvider>
+      <MemberDirectoryProvider uid="admin">
         <Link to="/users">Membres</Link>
         <Link to="/">Accueil</Link>
         <Routes>

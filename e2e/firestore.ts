@@ -106,6 +106,18 @@ const rows: Record<string, Record<string, unknown>[]> = {
     },
   ],
 };
+if (new URLSearchParams(location.search).has("member-list-fixture")) {
+  const member = rows.user[0];
+  for (let i = 1; i <= 36; i++) {
+    rows.user.push({
+      ...member,
+      id: `directory-${i}`,
+      display_name: `Annuaire ${i}`,
+      email: `annuaire${i}@example.test`,
+      end_sub: i % 3 === 0 ? null : member.end_sub,
+    });
+  }
+}
 if (new URLSearchParams(location.search).has("vip-duration-fixture")) {
   const daysAgo = (days: number) => ({
     toDate: () => new Date(+now - days * 86_400_000),
