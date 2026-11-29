@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   collection,
   doc,
@@ -9,6 +9,7 @@ import {
   where,
   Timestamp,
   type DocumentData,
+  type DocumentReference,
 } from "firebase/firestore";
 import { db } from "./firebase";
 export type Row = DocumentData & { id: string };
@@ -48,28 +49,37 @@ export function useCollection(
   }, [path, sort, count, after, equalField, equalValue, revision]);
   return state;
 }
-export function useDocument(path: string | null) {
+export function useDocument(path: string | null, confirmMissing = false) {
+  const ref = useMemo(() => (path ? doc(db, path) : null), [path]);
   const [state, setState] = useState<{
-    path: string;
+    ref: DocumentReference;
     data: Row | null;
     error: string;
   } | null>(null);
   useEffect(() => {
-    if (!path) return;
+    if (!ref) return;
     return onSnapshot(
-      doc(db, path),
-      (snapshot) =>
+      ref,
+      { includeMetadataChanges: confirmMissing },
+      (snapshot) => {
+        if (
+          confirmMissing &&
+          !snapshot.exists() &&
+          (snapshot.metadata.fromCache || snapshot.metadata.hasPendingWrites)
+        )
+          return;
         setState({
-          path,
+          ref,
           data: snapshot.exists()
             ? { ...snapshot.data(), id: snapshot.id }
             : null,
           error: "",
-        }),
-      (error) => setState({ path, data: null, error: error.message }),
+        });
+      },
+      (error) => setState({ ref, data: null, error: error.message }),
     );
-  }, [path]);
-  return state && state.path === path
+  }, [ref, confirmMissing]);
+  return state && state.ref === ref
     ? { data: state.data, loading: false, error: state.error }
     : { data: null, loading: Boolean(path), error: "" };
 }

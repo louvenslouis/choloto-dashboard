@@ -1,5 +1,22 @@
 import { test, expect } from "@playwright/test";
 
+for (const width of [390, 1280]) {
+  test(`une notification de conversation supprimée revient à la liste à ${width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto("/support-inbox?conversation=expired&filter=all");
+    await expect(page).toHaveURL(/\/support-inbox\?filter=all$/);
+    await expect(
+      page.getByText("Ce dossier n’est plus disponible."),
+    ).toHaveCount(0);
+    await page.getByRole("button", { name: /Membre Test/ }).click();
+    await expect(
+      page.getByRole("textbox", { name: "Message", exact: true }),
+    ).toBeVisible();
+  });
+}
+
 test("activation par appareil, réception en arrière-plan et désactivation", async ({
   page,
   context,

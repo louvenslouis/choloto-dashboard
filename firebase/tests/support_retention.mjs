@@ -70,13 +70,21 @@ try {
   const token = await user.getIdTokenResult(true);
   assert.equal(token.claims.admin, true);
   const now = Date.parse(token.issuedAtTime);
-  const cutoff = Timestamp.fromMillis(now - 15 * 86400000);
-  const old = Timestamp.fromMillis(now - 16 * 86400000),
-    recent = Timestamp.fromMillis(now - 86400000);
+  const daysAgo = (days) => Timestamp.fromMillis(now - days * 86400000);
+  const cutoff = daysAgo(15),
+    waitingCutoff = daysAgo(60);
+  const old = daysAgo(61),
+    recent = daysAgo(1);
   const guest = randomUUID();
+  const waitingGuest = randomUUID();
   const fixtures = [
     ["open-old", "open", old, 15],
-    [guest, "treated", old, 3],
+    [guest, "treated", daysAgo(16), 3],
+    [waitingGuest, "open", daysAgo(59), 2],
+    ["waiting-at-15", "open", cutoff, 2],
+    ["waiting-at-60", "open", waitingCutoff, 2],
+    ["answered-at-15", "open", cutoff, 2, "admin"],
+    ["answered-recent", "open", daysAgo(14), 2, "admin"],
     ["boundary", "treated", cutoff, 1],
     ["open-recent", "open", recent, 2],
     ["treated-recent", "treated", recent, 1],
@@ -86,7 +94,7 @@ try {
     ...Array.from({ length: 21 }, (_, i) => ["paged-" + i, "open", old, 0]),
   ];
   const batch = writeBatch(seed);
-  for (const [id, status, updated_at, count] of fixtures) {
+  for (const [id, status, updated_at, count, role = "user"] of fixtures) {
     const ref = doc(seed, "support_conversations", id);
     batch.set(ref, {
       user_uid: id,
@@ -96,15 +104,15 @@ try {
       updated_at,
       last_message: "Message",
       last_message_id: "m0",
-      last_sender_role: "user",
-      ...(id === guest ? { guest_access: true } : {}),
+      last_sender_role: role,
+      ...(id === guest || id === waitingGuest ? { guest_access: true } : {}),
     });
     for (let i = 0; i < count; i++) {
       const message = doc(ref, "messages", "m" + i);
       const type = i % 2 === 0 ? "image" : "audio";
       batch.set(message, {
-        sender_uid: id,
-        sender_role: "user",
+        sender_uid: role === "admin" ? user.uid : id,
+        sender_role: role,
         text: "Message",
         attachment_type: type,
         ...(i === 2 ? {} : { created_at: updated_at }),
@@ -138,7 +146,12 @@ try {
     updated_at: serverTimestamp(),
   });
   await reply.commit();
-  await removeSupportConversation(changed, auth, user.uid, cutoff);
+  const cutoffs = { standard: cutoff, awaitingReply: waitingCutoff };
+  await removeSupportConversation(changed, auth, user.uid, cutoffs);
+  // Recheck the longer deadline inside the transaction even with a stale candidate.
+  const stillWaiting = doc(db, "support_conversations", waitingGuest);
+  await removeSupportConversation(stillWaiting, auth, user.uid, cutoffs);
+  assert.ok((await getDocFromServer(stillWaiting)).exists());
   assert.ok((await getDocFromServer(doc(changed, "messages", "m0"))).exists());
 
   await Promise.all([
@@ -147,6 +160,9 @@ try {
   ]);
   for (const [id, , , count] of fixtures) {
     const retained = [
+      waitingGuest,
+      "waiting-at-15",
+      "answered-recent",
       "open-recent",
       "treated-recent",
       "active-during-scan",
@@ -169,7 +185,7 @@ try {
   }
   assert.ok((await getDocFromServer(doc(changed, "messages", "new"))).exists());
   console.log(
-    "Support retention passed: open, treated, guest, media, pagination, interrupted deletion, concurrent runs and fresh replies.",
+    "Support retention passed: 60 days awaiting a reply, 15 days answered or treated, guest, media, pagination, interrupted deletion, concurrent runs and fresh replies.",
   );
 } finally {
   await Promise.all([terminate(db), terminate(seed)]);

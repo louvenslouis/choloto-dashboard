@@ -51,6 +51,7 @@ import {
 import BotEditor from "./SupportBot";
 import { MemberMedal } from "../components/VipMedal";
 import { useSupportBadges } from "../services/useSupportBadges";
+import { isAwaitingSupportReply as waiting } from "../services/supportRetention";
 import type { Membership } from "../services/memberVipBadge";
 const memberLabel = (r: Row) =>
   r.user_display_name || r.user_email || "Visiteur anonyme";
@@ -61,10 +62,6 @@ const memberReference = (r: Row) =>
         .slice(-6)
         .toUpperCase()}`
     : "";
-const waiting = (r: Row) =>
-  r.status !== "treated" &&
-  r.status !== "deleting" &&
-  r.last_sender_role === "user";
 const supportStatus = (r: Row) =>
   r.status === "deleting"
     ? "Suppression…"
@@ -122,6 +119,7 @@ export default function Support() {
     "conversation",
     "support_conversations",
     conversations,
+    "clearSelection",
   );
   const active = row?.status === "deleting" ? null : row;
   const badges = useSupportBadges(

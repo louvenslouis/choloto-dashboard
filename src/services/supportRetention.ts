@@ -9,13 +9,34 @@ import {
   startAfter,
   Timestamp,
   where,
+  type DocumentData,
   type DocumentReference,
   type Firestore,
   type QueryDocumentSnapshot,
 } from "firebase/firestore";
 
-const retentionMs = 15 * 86400000;
+const dayMs = 86400000;
 const inactiveStatuses = ["open", "treated"];
+type RetentionCutoffs = { standard: Timestamp; awaitingReply: Timestamp };
+
+export function isAwaitingSupportReply(conversation: DocumentData) {
+  return (
+    conversation.status !== "treated" &&
+    conversation.status !== "deleting" &&
+    conversation.last_sender_role === "user"
+  );
+}
+
+function isExpired(data: DocumentData, cutoffs: RetentionCutoffs) {
+  const cutoff = isAwaitingSupportReply(data)
+    ? cutoffs.awaitingReply
+    : cutoffs.standard;
+  return (
+    inactiveStatuses.includes(data.status) &&
+    data.updated_at instanceof Timestamp &&
+    data.updated_at.toMillis() <= cutoff.toMillis()
+  );
+}
 
 // The same lock protects a manual deletion and a conversation selected by the
 // retention scan. An intervening reply changes the parent and forces a reread.
@@ -23,7 +44,7 @@ export async function removeSupportConversation(
   ref: DocumentReference,
   auth: Auth,
   uid: string,
-  cutoff?: Timestamp,
+  cutoffs?: RetentionCutoffs,
 ) {
   const db = ref.firestore;
   if (auth.currentUser?.uid !== uid) return;
@@ -31,14 +52,7 @@ export async function removeSupportConversation(
     const data = (await tx.get(ref)).data();
     if (!data || auth.currentUser?.uid !== uid) return false;
     if (data.status === "deleting") return true;
-    if (
-      cutoff &&
-      (!inactiveStatuses.includes(data.status) ||
-        !(data.updated_at instanceof Timestamp) ||
-        data.updated_at.toMillis() > cutoff.toMillis())
-    ) {
-      return false;
-    }
+    if (cutoffs && !isExpired(data, cutoffs)) return false;
     tx.update(ref, { status: "deleting" });
     return true;
   });
@@ -78,9 +92,11 @@ export async function cleanInactiveConversations(
   if (!user || user.uid !== uid) return;
   // A freshly issued token supplies server time even when the admin's clock is ahead.
   const token = await user.getIdTokenResult(true);
-  const cutoff = Timestamp.fromMillis(
-    Date.parse(token.issuedAtTime) - retentionMs,
-  );
+  const now = Date.parse(token.issuedAtTime);
+  const cutoffs = {
+    standard: Timestamp.fromMillis(now - 15 * dayMs),
+    awaitingReply: Timestamp.fromMillis(now - 60 * dayMs),
+  };
   const conversations = collection(db, "support_conversations");
   const pending = query(
     conversations,
@@ -90,7 +106,7 @@ export async function cleanInactiveConversations(
   const expired = query(
     conversations,
     where("status", "in", inactiveStatuses),
-    where("updated_at", "<=", cutoff),
+    where("updated_at", "<=", cutoffs.standard),
     limit(20),
   );
   let firstError;
@@ -102,8 +118,10 @@ export async function cleanInactiveConversations(
       );
       for (const candidate of page.docs) {
         if (auth.currentUser?.uid !== uid) return;
+        if (candidates === expired && !isExpired(candidate.data(), cutoffs))
+          continue;
         try {
-          await removeSupportConversation(candidate.ref, auth, uid, cutoff);
+          await removeSupportConversation(candidate.ref, auth, uid, cutoffs);
         } catch (error) {
           firstError ??= error;
         }
