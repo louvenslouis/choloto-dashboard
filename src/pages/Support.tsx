@@ -22,6 +22,7 @@ import {
   ArrowDown,
 } from "lucide-react";
 import { useNotificationTarget } from "../services/useNotificationTarget";
+import { downloadSupportReceipt } from "../services/supportReceipt";
 import { db } from "../services/firebase";
 import {
   dateLabel,
@@ -454,10 +455,14 @@ function Conversation({
                 </strong>
               </div>
               <p>{m.text}</p>
-              {m.attachment_type && (
-                <MessageAttachment
-                  path={`support_conversations/${row.id}/messages/${m.id}/attachments/${m.attachment_type}`}
-                />
+              {m.attachment_type === "pdf" ? (
+                <ReceiptAttachment transactionId={m.receipt_id} />
+              ) : (
+                m.attachment_type && (
+                  <MessageAttachment
+                    path={`support_conversations/${row.id}/messages/${m.id}/attachments/${m.attachment_type}`}
+                  />
+                )
               )}
               <small>
                 {shortDate(m.created_at)}
@@ -664,6 +669,22 @@ function EditSupportMessage({
       {action.feedback}
       <Submit busy={action.busy} />
     </Form>
+  );
+}
+function ReceiptAttachment({ transactionId }: { transactionId: string }) {
+  const action = useAction();
+  return (
+    <>
+      <button
+        disabled={action.busy}
+        onClick={() =>
+          void action.run(() => downloadSupportReceipt(transactionId), "")
+        }
+      >
+        Télécharger le reçu PDF
+      </button>
+      {action.feedback}
+    </>
   );
 }
 function MessageAttachment({ path }: { path: string }) {

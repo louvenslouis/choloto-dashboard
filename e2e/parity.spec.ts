@@ -86,3 +86,40 @@ test("téléchargement réel du reçu PDF", async ({ page }) => {
   expect(pdf.getPageCount()).toBe(1);
   expect(pdf.getTitle()).toContain("CH-payment-1");
 });
+
+for (const [route, action, receiptId] of [
+  ["/payments", "Envoyer le reçu", "payment-1"],
+  ["/payment-reviews", "Approuver le paiement", "proof_request-1"],
+]) {
+  test(`le PDF arrive dans le support via « ${action} »`, async ({ page }) => {
+    await page.route(/^https:/, (route) => route.abort());
+    await page.goto(route + "?receipt-fixture");
+    if (route === "/payments")
+      await page.getByRole("button", { name: "Reçu", exact: true }).click();
+    else await page.locator(".proof-card").first().click();
+    await page.getByRole("button", { name: action, exact: true }).click();
+    if (route === "/payments") {
+      await expect(
+        page.getByText("Reçu envoyé dans la conversation."),
+      ).toBeVisible();
+      await page.keyboard.press("Escape");
+    } else {
+      await expect(
+        page.getByRole("button", { name: action }),
+      ).not.toBeVisible();
+    }
+    await page.locator('a[href="/support-inbox"]').first().click();
+    await page.locator(".support-conversation").first().click();
+    const download = page.waitForEvent("download");
+    await page.getByRole("button", { name: "Télécharger le reçu PDF" }).click();
+    const file = await download;
+    const { createRequire } = await import("node:module");
+    const { PDFDocument } = createRequire(import.meta.url)("pdf-lib");
+    const fs = await import("node:fs/promises");
+    const bytes = await fs.readFile((await file.path())!);
+    expect(bytes.length).toBeLessThan(900000);
+    const pdf = await PDFDocument.load(bytes);
+    expect(pdf.getTitle()).toBe(`Reçu CH-${receiptId}`);
+    expect(pdf.getPageCount()).toBe(1);
+  });
+}

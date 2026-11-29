@@ -3,6 +3,11 @@ const mocks = vi.hoisted(() => ({
   store: new Map<string, Record<string, unknown>>(),
   writes: [] as { kind: string; path: string; data: Record<string, unknown> }[],
 }));
+vi.mock("./receipt", () => ({
+  receiptBytes: vi.fn(async () => new TextEncoder().encode("%PDF-1.7")),
+}));
+import { receiptBytes } from "./receipt";
+import { sendHistoricalReceipt } from "./supportReceipt";
 vi.mock("./firebase", () => ({
   db: {},
   auth: { currentUser: { uid: "admin", email: "admin@example.test" } },
@@ -12,6 +17,7 @@ vi.mock("firebase/firestore", () => ({
     path: segments.join("/"),
     id: segments.at(-1),
   }),
+  Bytes: { fromUint8Array: (value: Uint8Array) => value },
   collection: () => ({}),
   serverTimestamp: () => ({ serverTimestamp: true }),
   Timestamp: { fromDate: (date: Date) => ({ toDate: () => date }) },
@@ -59,13 +65,14 @@ beforeEach(() => {
   });
 });
 it("met à jour profil, reçu et demande dans la même transaction", async () => {
+  mocks.store.set("user/member", { member_time: 0 });
   await recordPayment(input);
   expect(mocks.writes.map((w) => w.path)).toEqual([
     "user/member",
     "payment_transactions/proof_request1",
     "payment_requests/request1",
   ]);
-  expect(mocks.writes[0].data.member_time).toBe(3);
+  expect(mocks.writes[0].data.member_time).toBe(1);
   expect(mocks.writes[1].data.receipt_code).toBe("CH-proof_request1");
   expect(mocks.writes[2].data.status).toBe("approved");
 });
@@ -103,8 +110,26 @@ it.each([undefined, "request1"])(
     mocks.store.set("user/member", { member_time: 2, end_sub: previous });
     await recordPayment({ ...payment, requestId, days: 9 });
     const expected = new Date("2100-01-03T18:03:00Z");
-    expect(mocks.writes).toHaveLength(requestId ? 3 : 2);
-    for (const { data } of mocks.writes) {
+    expect(mocks.writes).toHaveLength(requestId ? 6 : 5);
+    const txn = requestId ? "proof_request1" : "new";
+    expect(mocks.writes).toContainEqual(
+      expect.objectContaining({
+        path: "support_conversations/member/messages/new",
+        data: expect.objectContaining({
+          receipt_id: txn,
+          attachment_type: "pdf",
+          sender_role: "admin",
+        }),
+      }),
+    );
+    expect(mocks.writes).toContainEqual(
+      expect.objectContaining({
+        path: `payment_transactions/${txn}/files/receipt`,
+      }),
+    );
+    for (const { data } of mocks.writes.filter(
+      (w) => w.data.end_sub || w.data.new_end_sub,
+    )) {
       const timestamp = (data.new_end_sub ?? data.end_sub) as {
         toDate(): Date;
       };
@@ -189,5 +214,41 @@ it("refuse de retirer plus de temps qu’il en reste ou de décaler un accès an
   await expect(
     adjustMembership("member", { shiftDays: 7 }, "shift"),
   ).rejects.toThrow("futur");
+  expect(mocks.writes).toHaveLength(0);
+});
+
+it("récupère le propriétaire historique et crée son fil à la demande", async () => {
+  mocks.store.set("payment_transactions/ancien", {
+    user_ref: { id: "member", path: "user/member" },
+  });
+  await sendHistoricalReceipt("ancien", "envoi");
+  expect(mocks.writes.map((w) => w.path)).toEqual([
+    "payment_transactions/ancien/files/receipt",
+    "support_conversations/member",
+    "support_conversations/member/messages/envoi",
+  ]);
+  for (const write of mocks.writes) mocks.store.set(write.path, write.data);
+  mocks.writes.length = 0;
+  await sendHistoricalReceipt("ancien", "envoi");
+  expect(mocks.writes).toHaveLength(0);
+  await sendHistoricalReceipt("ancien", "nouvelle-copie");
+  expect(mocks.writes).toHaveLength(2);
+  expect(mocks.writes[0].kind).toBe("update");
+});
+it("un échec du PDF ne valide pas le renouvellement", async () => {
+  mocks.store.set("user/member", { member_time: 1 });
+  vi.mocked(receiptBytes).mockRejectedValueOnce(new Error("PDF"));
+  await expect(recordPayment(input)).rejects.toThrow("PDF");
+  expect(mocks.writes).toHaveLength(0);
+});
+it("ne livre pas le reçu dans une conversation visiteur", async () => {
+  mocks.store.set("payment_transactions/ancien", { user_uid: "member" });
+  mocks.store.set("support_conversations/member", {
+    user_uid: "member",
+    guest_access: true,
+  });
+  await expect(sendHistoricalReceipt("ancien", "envoi")).rejects.toThrow(
+    "conversation",
+  );
   expect(mocks.writes).toHaveLength(0);
 });

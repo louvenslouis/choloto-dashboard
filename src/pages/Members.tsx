@@ -3,6 +3,7 @@ import { NavLink, useLocation } from "react-router-dom";
 import { doc, updateDoc, serverTimestamp } from "firebase/firestore";
 import {
   Download,
+  Send,
   Search,
   Gift,
   LayoutGrid,
@@ -37,6 +38,7 @@ import { useMemberDirectory } from "../services/MemberDirectory";
 import LineChart from "../components/TrendChart";
 import Calendar from "../components/Calendar";
 import CompensationDialog from "../components/CompensationDialog";
+import { sendHistoricalReceipt } from "../services/supportReceipt";
 import { exportReceipt } from "../services/receipt";
 import { exportMembers } from "../services/export";
 import { useNotificationTarget } from "../services/useNotificationTarget";
@@ -1308,7 +1310,11 @@ function Transactions() {
               <p>{selected.cancellation_reason}</p>
             )}
           </div>
-          <ReceiptDownload row={selected} />
+          <ReceiptDownload
+            key={selected.id}
+            row={selected}
+            canSend={isPayment(selected) && !cancelled.has(selected.id)}
+          />
         </Modal>
       )}
     </div>
@@ -1499,7 +1505,15 @@ function AdjustForm({ row }: { row: Row }) {
   );
 }
 
-function ReceiptDownload({ row }: { row: Row }) {
+function ReceiptDownload({
+  row,
+  canSend = false,
+}: {
+  row: Row;
+  canSend?: boolean;
+}) {
+  const send = useAction();
+  const [messageId] = useState(newReceiptId);
   const action = useAction();
   return (
     <>
@@ -1511,6 +1525,22 @@ function ReceiptDownload({ row }: { row: Row }) {
         <Download size={17} />
         Télécharger le reçu PDF
       </button>
+      {canSend && (
+        <>
+          <button
+            disabled={send.busy || !!send.success}
+            onClick={() =>
+              void send.run(
+                () => sendHistoricalReceipt(row.id, messageId),
+                "Reçu envoyé dans la conversation.",
+              )
+            }
+          >
+            <Send size={17} /> Envoyer le reçu
+          </button>
+          {send.feedback}
+        </>
+      )}
     </>
   );
 }

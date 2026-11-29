@@ -265,7 +265,9 @@ const snapshot = (path: string) => ({
 const badgeConfigPath = "vip_badges/config";
 const badgeStorageKey = "e2e.vipBadgeConfig";
 function documentSnapshot(path: string) {
-  const [name, id] = path.split("/");
+  const segments = path.split("/");
+  const id = segments.pop();
+  const name = segments.join("/");
   const row =
     path === badgeConfigPath
       ? JSON.parse(sessionStorage.getItem(badgeStorageKey) || "null")
@@ -276,6 +278,17 @@ function documentSnapshot(path: string) {
     data: () => row,
     metadata: { fromCache: false, hasPendingWrites: false },
   };
+}
+export const getDocFromServer = async (ref: { path: string }) =>
+  documentSnapshot(ref.path);
+export class Bytes {
+  private constructor(private readonly value: Uint8Array) {}
+  static fromUint8Array(value: Uint8Array) {
+    return new Bytes(value);
+  }
+  toUint8Array() {
+    return this.value;
+  }
 }
 export const onSnapshot = (
   ref: { path: string; filters?: unknown[][] },
@@ -364,6 +377,27 @@ export const runTransaction = async (
   _db: unknown,
   work: (tx: unknown) => Promise<void>,
 ) => {
+  if (new URLSearchParams(location.search).has("receipt-fixture")) {
+    type Ref = { path: string };
+    type Data = Record<string, unknown>;
+    const writes: [Ref, Data][] = [];
+    await work({
+      get: (ref: Ref) => documentSnapshot(ref.path),
+      set: (ref: Ref, data: Data) => writes.push([ref, data]),
+      update: (ref: Ref, data: Data) =>
+        writes.push([ref, { ...documentSnapshot(ref.path).data(), ...data }]),
+    });
+    for (const [ref, data] of writes) {
+      const segments = ref.path.split("/");
+      const id = segments.pop();
+      const group = segments.join("/");
+      rows[group] = [
+        { ...data, id },
+        ...(rows[group] || []).filter((row) => row.id !== id),
+      ];
+    }
+    return;
+  }
   if (!new URLSearchParams(location.search).has("badge-settings-fixture"))
     return addDoc();
   type Ref = { path: string };

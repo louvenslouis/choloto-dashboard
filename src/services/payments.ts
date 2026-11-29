@@ -10,6 +10,7 @@ import {
   Timestamp,
   type DocumentData,
 } from "firebase/firestore";
+import { addSupportReceipt } from "./supportReceipt";
 import { auth, db } from "./firebase";
 import { asDate, type Row } from "./data";
 export const isCompensation = (row: Row) =>
@@ -142,6 +143,13 @@ export async function recordPayment(
     ])
       if (typeof data[source] === "string") details[target] = data[source];
     if (previous) details.previous_end_sub = Timestamp.fromDate(previous);
+    if (previous || count > 0) {
+      await addSupportReceipt(
+        tx,
+        { ...details, id: receipt.id, created_at: now },
+        id,
+      );
+    }
     tx.update(profile, {
       end_sub: Timestamp.fromDate(end),
       method,

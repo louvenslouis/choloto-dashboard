@@ -97,13 +97,15 @@ export async function receiptBytes(row: Row) {
   const pdf = await lib.PDFDocument.create();
   pdf.registerFontkit(fontkit.default);
   const assets = await Promise.all(
-    ["fonts/Roboto-Regular.ttf", "fonts/Roboto-Bold.ttf", "logo.png"].map(
-      async (path) => {
-        const response = await fetch(`${import.meta.env.BASE_URL}${path}`);
-        if (!response.ok) throw new Error("Impossible de charger le reçu.");
-        return response.arrayBuffer();
-      },
-    ),
+    [
+      "fonts/Roboto-Regular.ttf",
+      "fonts/Roboto-Bold.ttf",
+      "receipt-logo.png",
+    ].map(async (path) => {
+      const response = await fetch(`${import.meta.env.BASE_URL}${path}`);
+      if (!response.ok) throw new Error("Impossible de charger le reçu.");
+      return response.arrayBuffer();
+    }),
   );
   const regular = await pdf.embedFont(assets[0], { subset: true });
   const bold = await pdf.embedFont(assets[1], { subset: true });
@@ -563,12 +565,16 @@ export async function receiptBytes(row: Row) {
 }
 export async function exportReceipt(row: Row) {
   const bytes = await receiptBytes(row);
+  downloadReceiptPdf(bytes, String(row.receipt_code || row.id));
+}
+
+export function downloadReceiptPdf(bytes: Uint8Array, code: string) {
   const url = URL.createObjectURL(
     new Blob([bytes as BlobPart], { type: "application/pdf" }),
   );
   const link = document.createElement("a");
   link.href = url;
-  link.download = `recu_choloto_${String(row.receipt_code || row.id)
+  link.download = `recu_choloto_${code
     .replace(/[^a-zA-Z0-9_-]/g, "_")
     .toLowerCase()}.pdf`;
   link.click();
