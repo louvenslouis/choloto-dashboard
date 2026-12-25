@@ -214,3 +214,57 @@ test("le dashboard relance le nettoyage à l’ouverture et à la reconnexion", 
   await page.evaluate(() => window.dispatchEvent(new Event("online")));
   await expect.poll(() => runs).toBe(4);
 });
+
+test("photos et notes vocales avec ou sans légende", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  const photo = "a".repeat(64);
+  const voice = "b".repeat(64);
+  await page.route("**/fixture/community-media?*", (route) => {
+    expect(new URL(route.request().url()).searchParams.get("id")).toBe(photo);
+    return route.fulfill({
+      path: "public/dashboard-192.png",
+      contentType: "image/png",
+    });
+  });
+  await page.route("**/fixture/community-actions", (route) =>
+    route.fulfill({
+      json: {
+        result: {
+          items: [
+            { id: photo, media: "image", text: "Bon chans !" },
+            { id: voice, media: "voice", text: "" },
+          ].map((item) => ({
+            ...item,
+            createdAt: Date.now(),
+            commentCount: 0,
+            reportCount: 1,
+          })),
+          nextCursor: null,
+        },
+      },
+    }),
+  );
+  await page.goto("/moderation");
+  const image = page.getByAltText("Photo de la publication");
+  await expect(image).toBeVisible();
+  await expect
+    .poll(() => image.evaluate((i: HTMLImageElement) => i.naturalWidth))
+    .toBeGreaterThan(0);
+  await expect(page.getByText("Bon chans !")).toBeVisible();
+  const audio = page.getByLabel("Note vocale");
+  await expect(audio).toHaveAttribute(
+    "src",
+    "/fixture/community-media?id=" + voice,
+  );
+  await expect(audio).toHaveAttribute("preload", "none");
+  await expect(audio).toBeVisible();
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
+  await page.getByRole("button", { name: "Supprimer" }).last().click();
+  await expect(
+    page.getByRole("dialog").getByLabel("Note vocale"),
+  ).toBeVisible();
+});

@@ -15,12 +15,13 @@ import {
   Submit,
   useAction,
 } from "../components/ui";
-import { moderate } from "../services/communityModeration";
+import { communityMediaUrl, moderate } from "../services/communityModeration";
 
 type View = "reported" | "all" | "suspensions";
 type Content = {
   id: string;
   text: string;
+  media?: "image" | "voice";
   createdAt: number;
   expiresAt?: number;
   authorRef: string | null;
@@ -159,6 +160,37 @@ function PageFooter({ feed }: { feed: ReturnType<typeof useModerationPage> }) {
   );
 }
 
+function PublicationContent({ item }: { item: Content }) {
+  const [failed, setFailed] = useState(false);
+  return (
+    <>
+      {failed ? (
+        <button type="button" onClick={() => setFailed(false)}>
+          <RefreshCw size={15} /> Réessayer
+        </button>
+      ) : item.media === "image" ? (
+        <img
+          className="community-media"
+          src={communityMediaUrl(item.id)}
+          loading="lazy"
+          alt="Photo de la publication"
+          onError={() => setFailed(true)}
+        />
+      ) : item.media === "voice" ? (
+        <audio
+          className="community-media"
+          controls
+          preload="none"
+          aria-label="Note vocale"
+          src={communityMediaUrl(item.id)}
+          onError={() => setFailed(true)}
+        />
+      ) : null}
+      {item.text && <p>{item.text}</p>}
+    </>
+  );
+}
+
 function ContentActions({
   item,
   postId,
@@ -274,7 +306,9 @@ function DecisionDialog({
         {decision.type === "lift" ? (
           <p>Fin prévue le {date(decision.suspension.until)}</p>
         ) : (
-          <blockquote>{decision.content.text}</blockquote>
+          <blockquote>
+            <PublicationContent item={decision.content} />
+          </blockquote>
         )}
         {decision.type === "suspend" && (
           <Field label="Durée de suspension (jours)">
@@ -331,7 +365,7 @@ function ContentList({
               </span>
             )}
           </div>
-          <p>{item.text}</p>
+          <PublicationContent item={item} />
           <button
             aria-expanded={expanded === item.id}
             onClick={() => setExpanded(expanded === item.id ? "" : item.id)}

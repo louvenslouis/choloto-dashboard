@@ -35,6 +35,12 @@ import BingoActivity from "./BingoActivity";
 import BingoSuggestions from "./BingoSuggestions";
 import BingoForm from "./BingoForm";
 import type { BingoItem } from "../services/bingoSuggestions";
+import PredictionVoice, { voiceTime } from "./PredictionVoice";
+import {
+  deleteWithVoice,
+  saveWithVoice,
+  type Voice,
+} from "../services/predictionAudio";
 import "./bingo.css";
 export default function Publications() {
   const path = useLocation().pathname;
@@ -228,11 +234,14 @@ function PredictionForm({ row, done }: { row?: Row; done?: () => void }) {
     ),
     [percent, setPercent] = useState(row?.pourcentage ?? 80);
   const action = useAction();
+  // undefined keeps the saved voice, null explicitly detaches it.
+  const [voice, setVoice] = useState<Voice | null>();
+  const [voiceBusy, setVoiceBusy] = useState(false);
   return (
     <Panel title="Prédictions">
       <Form
         onSubmit={() => {
-          if (!period) return;
+          if (!period || voiceBusy) return;
           void action.run(async () => {
             const payload = {
               periode: period,
@@ -245,7 +254,11 @@ function PredictionForm({ row, done }: { row?: Row; done?: () => void }) {
                 ]),
               ),
             };
-            if (row) await updateDoc(doc(db, "prediction", row.id), payload);
+            if (voice !== undefined) {
+              await saveWithVoice(row?.id, payload, voice);
+              if (!row) setVoice(undefined);
+            } else if (row)
+              await updateDoc(doc(db, "prediction", row.id), payload);
             else
               await addDoc(collection(db, "prediction"), {
                 ...payload,
@@ -353,9 +366,17 @@ function PredictionForm({ row, done }: { row?: Row; done?: () => void }) {
               </fieldset>
             ))}
         </div>
+        <PredictionVoice
+          predictionId={row?.id}
+          initial={row?.vip_audio}
+          value={voice}
+          onChange={setVoice}
+          disabled={action.busy}
+          onBusy={setVoiceBusy}
+        />
         {action.feedback}
         <div className="publication-submit">
-          <Submit busy={action.busy} disabled={!period}>
+          <Submit busy={action.busy} disabled={!period || voiceBusy}>
             {row ? "Enregistrer" : "Publier"}
           </Submit>
         </div>
@@ -393,7 +414,10 @@ export function PublicationHistory({ kind }: { kind: string }) {
                   onClick={() => {
                     if (confirm("Supprimer cette publication ?"))
                       void action.run(
-                        () => deleteDoc(doc(db, kind, row.id)),
+                        () =>
+                          kind === "prediction" && row.vip_audio
+                            ? deleteWithVoice(row.id)
+                            : deleteDoc(doc(db, kind, row.id)),
                         "Publication supprimée",
                       );
                   }}
@@ -406,6 +430,11 @@ export function PublicationHistory({ kind }: { kind: string }) {
               <div className="history-status">
                 <span className="badge">{row.periode}</span>
                 <span className="badge green">{row.pourcentage} %</span>
+                {row.vip_audio && (
+                  <span className="badge">
+                    Audio · {voiceTime(row.vip_audio.duration_ms)}
+                  </span>
+                )}
               </div>
             )}
             {kind === "bingo" && (

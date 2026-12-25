@@ -71,6 +71,21 @@ try {
   await setDoc(doc(post, "likes", key), { liked: true });
   const flagged = await store.list("posts", { reported: true }, Date.now());
   const item = flagged.items.find((x) => x.id === id);
+  assert.equal(item.media, undefined);
+  await setDoc(
+    doc(target(id), "body/post"),
+    {
+      media: "voice",
+      mediaFallback: "Note vocale ",
+      text: "Note vocale ",
+    },
+    { merge: true },
+  );
+  const voice = (
+    await store.list("posts", { reported: true }, Date.now())
+  ).items.find((x) => x.id === id);
+  assert.equal(voice.media, "voice");
+  assert.equal(voice.text, "");
   assert.equal(item.authorRef, actor.slice(0, 8));
   assert.equal(item.reportCount, 1);
   assert.equal(item.commentCount, 1);

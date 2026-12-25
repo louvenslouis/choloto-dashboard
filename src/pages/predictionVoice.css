@@ -1,0 +1,44 @@
+.prediction-voice {
+  margin: 0 0 var(--section-gap);
+  min-width: 0;
+  padding: 16px;
+  border: 1px solid var(--border);
+  background: var(--panel);
+}
+.prediction-voice legend,
+.voice-actions,
+.voice-markers,
+.voice-markers > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.prediction-voice legend {
+  padding: 0 6px;
+}
+.prediction-voice legend svg {
+  color: #c9a427;
+}
+.prediction-voice audio {
+  display: block;
+  width: 100%;
+  margin: 14px 0;
+}
+.prediction-voice input[hidden] {
+  display: none;
+}
+.prediction-voice button {
+  min-height: 44px;
+}
+.voice-markers button {
+  font-size: 13px;
+  padding: 6px 9px;
+}
+.voice-markers > div {
+  gap: 2px;
+}
+.voice-markers button[aria-pressed="true"] {
+  background: var(--primary);
+  color: white;
+}

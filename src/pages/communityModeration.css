@@ -1,3 +1,14 @@
+.community-media {
+  display: block;
+  width: 100%;
+  max-width: 28rem;
+  max-height: min(44vh, 24rem);
+  object-fit: contain;
+  object-position: left;
+  border-radius: 0.75rem;
+  margin-block: 0.75rem;
+}
+
 .moderation-page .moderation-item > .actions,
 .moderation-comments {
   margin-block: 0.75rem;

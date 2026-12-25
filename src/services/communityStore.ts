@@ -169,7 +169,11 @@ export class CommunityModerationStore {
         if (!body.exists()) return null;
         return {
           id: ref.id,
-          text: body.get("text"),
+          text:
+            body.get("text") === body.get("mediaFallback")
+              ? ""
+              : body.get("text"),
+          media: body.get("media"),
           createdAt: item.get("createdAt").toMillis(),
           expiresAt: item.get("createdAt").toMillis() + day,
           authorRef: uid?.slice(0, 8) ?? null,
