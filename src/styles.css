@@ -3875,6 +3875,17 @@ dialog:has(.compensation-dialog) {
 .settings-page .panel {
   margin: 0;
 }
+.landing-flyer {
+  display: block;
+  max-width: 100%;
+  max-height: 180px;
+  margin: 0 auto;
+  border-radius: 12px;
+}
+dialog .landing-flyer {
+  max-width: min(100%, 420px);
+  max-height: 55svh;
+}
 .settings-account {
   display: flex;
   align-items: center;

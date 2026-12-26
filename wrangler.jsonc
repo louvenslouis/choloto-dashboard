@@ -2,5 +2,11 @@
   "$schema": "./node_modules/wrangler/config-schema.json",
   "name": "choloto-dashboard",
   "pages_build_output_dir": "./dist",
-  "compatibility_date": "2026-08-23"
+  "compatibility_date": "2026-08-23",
+  "kv_namespaces": [
+    {
+      "binding": "CHOLOTO_LANDING",
+      "id": "18b3f153aa244de0a9f49f8d1b1f8099"
+    }
+  ]
 }

@@ -36,6 +36,7 @@ import {
 import { auth, isAdministrator, login, logout } from "./services/firebase";
 import PushSettings from "./components/PushSettings";
 import VipBadgeSettings from "./components/VipBadgeSettings";
+import LandingPopupSettings from "./components/LandingPopupSettings";
 import { LuckyCross } from "./components/LuckyCross";
 import { forgetSessionPush, reconcilePush } from "./services/adminPush";
 import { MemberDirectoryProvider } from "./services/MemberDirectory";
@@ -377,6 +378,7 @@ function Shell({ user }: { user: User }) {
                     </Panel>
                     <PushSettings uid={user.uid} />
                     <VipBadgeSettings />
+                    <LandingPopupSettings />
                     <Panel title="Sécurité">
                       <button
                         className="danger"

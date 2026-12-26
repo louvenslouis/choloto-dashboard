@@ -94,3 +94,11 @@ Pour la mise en production, publier la compilation web avec son manifeste et son
 ```bash
 firebase deploy --project choloto-6aa5b --only functions:functions:setDashboardPushDevice,functions:functions:notifyDashboardSupport,functions:functions:notifyDashboardPayment
 ```
+
+## Landing page choloto.com
+
+Dans **Support → Bot → Plans**, utiliser **Publier** pour enregistrer les offres. La fonction Cloudflare Pages `/api/pricing` lit uniquement le champ `plans` de `support_bot/config` et retourne les tarifs actifs au site. GitHub Pages génère séparément une copie de secours dans le dépôt `cholotohaiti`.
+
+Dans **Paramètres → Pop-up de choloto.com → Modifier le visuel**, sélectionner un JPEG, PNG ou WebP de 20 Mo maximum puis vérifier l’aperçu et publier. Le navigateur conserve les proportions et convertit l’image en JPEG, avec un grand côté de 1 800 pixels maximum. La fonction `/api/vip-popup` vérifie la session Firebase et les droits d’administration à chaque écriture. La clé `vip-popup.jpg` de l’espace Cloudflare KV `CHOLOTO_LANDING` sert le pop-up et la miniature. En l’absence de visuel personnalisé, le service redirige vers `https://choloto.com/vipjuin.jpeg`.
+
+Les deux dashboards utilisent les fonctions du domaine `ladministrateur.choloto.com`. Publier aussi les fonctions avec Wrangler depuis la racine du projet quand elles changent. Le déploiement GitHub Pages du dashboard ne les met pas à jour.

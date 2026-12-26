@@ -1,4 +1,5 @@
 import { initializeApp } from "firebase/app";
+import config from "../../shared/firebase.json";
 import {
   getAuth,
   GoogleAuthProvider,
@@ -12,9 +13,9 @@ import {
   persistentMultipleTabManager,
 } from "firebase/firestore";
 const app = initializeApp({
-  apiKey: "AIzaSyBljhPBH4sMSQXVJMSP-qRadQTiwrC4BRg",
+  apiKey: config.apiKey,
   authDomain: "choloto-6aa5b.firebaseapp.com",
-  projectId: "choloto-6aa5b",
+  projectId: config.projectId,
   storageBucket: "choloto-6aa5b.firebasestorage.app",
   messagingSenderId: "934080509989",
   appId: "1:934080509989:web:3c903c43f4894c904f27cc",
@@ -33,7 +34,7 @@ export async function isAdministrator(user: User) {
   const token = await user.getIdTokenResult();
   return (
     token.claims.admin === true ||
-    user.email?.toLowerCase() === "sanonmaeva064@gmail.com"
+    user.email?.toLowerCase() === config.adminEmail
   );
 }
 export async function login() {
