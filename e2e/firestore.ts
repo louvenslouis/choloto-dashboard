@@ -106,6 +106,49 @@ const rows: Record<string, Record<string, unknown>[]> = {
     },
   ],
 };
+if (new URLSearchParams(location.search).has("poster-fixture")) {
+  const ago = (hours: number) => new Date(now.getTime() - hours * 3600000);
+  rows.user.push({
+    id: "member-2",
+    display_name: "Alex Joseph",
+    code_personnel: "CH-0002",
+  });
+  const sources = ["bingo", "croix", "community", "draw"];
+  rows.posterShares = Array.from({ length: 8 }, (_, i) => ({
+    id: "send_" + i,
+    share_id: "af34210" + i,
+    publication_id: "af34210" + i,
+    source: sources[i % 4],
+    created_at: ago(i === 7 ? 250 : 24 + i),
+    link_created_at: ago(i === 7 ? 250 : 48),
+    author_uid: i < 5 ? (i % 2 ? "member-2" : "member-1") : null,
+  }));
+  rows.posterShares.push({
+    ...rows.posterShares[0],
+    id: "send_repeat",
+    created_at: ago(3),
+  });
+  rows.posterVisits = Array.from({ length: 21 }, (_, i) => ({
+    id: "visit-" + i,
+    share_id: "af34210" + (i % 7),
+    source: sources[(i % 7) % 4],
+    opened_at: ago(i + 1),
+    visitor_hash: "browser-" + (i % 17),
+    ...(i < 6 ? { user_uid: "reader-" + i, bound_at: ago(1) } : {}),
+  }));
+  rows.payment_transactions.push(
+    ...[0, 1, 2].map((i) => ({
+      id: "receipt-" + i,
+      user_uid: "reader-" + i,
+      transaction_type: "renewal",
+      member_time_before: i === 1 ? 2 : 0,
+      amount: i === 1 ? 5 : 500,
+      currency: i === 1 ? "USD" : "GDS",
+      created_at: stamp,
+      new_end_sub: ago(-720),
+    })),
+  );
+}
 if (new URLSearchParams(location.search).has("member-list-fixture")) {
   const member = rows.user[0];
   for (let i = 1; i <= 36; i++) {

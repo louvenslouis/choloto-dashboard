@@ -57,9 +57,25 @@ Le workflow GitHub Pages utilise Node et React, conserve son horaire de rafraîc
 - Le support accepte les messages, images JPEG et enregistrements audio WAV mono à 8 kHz de 30 secondes maximum. À l’ouverture du dashboard, le nettoyage supprime chaque conversation avec ses messages et pièces jointes après 60 jours d’inactivité si elle est « À répondre », ou après 15 jours si elle est répondue ou traitée. Les stories Communauté expirent après 24 heures et seules leurs statistiques anonymes sont conservées après le nettoyage.
 - Thème clair/sombre et mise en page mobile.
 
-Google Analytics utilise la propriété GA4 `503828194` et le scope `analytics.readonly`. Activer Google Analytics Data API et donner au compte administrateur l’accès à la propriété. Le jeton OAuth reste en mémoire.
-
 La rubrique Communauté lit et modère directement dans Firestore. Les statuts et commentaires actifs contiennent l’UID Firebase de leur auteur, masqué dans le fil. Les suspensions et les signalements sont réservés aux accès prévus par les règles. Le nettoyage conserve les totaux sans texte ni UID. Pour activer cette version, publier d’abord les règles Firestore du dépôt de l’application, puis les clients. Aucun déploiement de Cloud Functions n’est requis pour Communauté.
+
+## Utilisateurs de l’application
+
+Le tableau de bord utilise la session Firebase de l’administrateur. Il ne demande aucune autorisation Google Analytics. Le compteur des profils actifs lit le champ existant `user.engagement.lastActiveDay`, indépendamment des visites.
+
+Le décompte des visites commence à la mise à jour de l’application. Il couvre les installations mobiles et les navigateurs, y compris avant connexion. Une même personne sur deux appareils peut donc compter deux fois. Les visites hors ligne ne sont pas reconstituées.
+
+- Chaque installation conserve un UUID aléatoire local. La collection privée `appAudience` utilise son empreinte et ne conserve ni identifiant de compte, ni nom, ni adresse électronique.
+- Un visiteur compte une fois par période. Une connexion vérifiée au cours de la période le classe dans « Avec compte ». Les sessions Firebase anonymes restent dans « Sans connexion ». « Mode invité » compte séparément les installations ayant choisi ce bouton, même si elles se sont connectées ensuite.
+- La courbe regroupe les visites par heure ou par jour en heure d’Haïti. Les totaux de la période sont dédupliqués indépendamment des points de la courbe. Une pause de 30 minutes ouvre une nouvelle session. Pendant l’utilisation au premier plan, l’application signale sa présence toutes les dix minutes.
+
+Pour l’activation, publier les deux fonctions depuis `choloto app/firebase`, puis les clients Flutter et le dashboard. Les règles Firestore existantes suffisent.
+
+```sh
+firebase deploy --project choloto-6aa5b --only functions:functions:recordAppVisit,functions:functions:getDashboardAudience
+```
+
+La fenêtre de calcul est limitée à 90 jours. Pour supprimer aussi les documents inactifs après 90 jours, activer la politique TTL sur `appAudience.expiresAt` prévue dans `firestore.indexes.json`. Vérifier les index distants avant de publier la configuration. Le rapport de période lit un document par installation active dans la période. Seul le compteur des 30 dernières minutes est actualisé automatiquement toutes les minutes.
 
 ## Sources
 

@@ -5,6 +5,7 @@ export default function LineChart({
   height: initialHeight = 180,
   valueLabel = "membres",
   monthlyAxis = false,
+  hourly = false,
   comparison,
   ariaLabel = "Évolution sur la période",
 }: {
@@ -13,6 +14,7 @@ export default function LineChart({
   height?: number;
   valueLabel?: string;
   monthlyAxis?: boolean;
+  hourly?: boolean;
   comparison?: { values: number[]; label: string; color: string };
   ariaLabel?: string;
 }) {
@@ -67,7 +69,8 @@ export default function LineChart({
   const selected =
     active !== null && active < values.length ? lines[0].points[active] : null;
   const selectedDate = new Date(start);
-  selectedDate.setDate(selectedDate.getDate() + (active ?? 0));
+  if (!hourly) selectedDate.setDate(selectedDate.getDate() + (active ?? 0));
+  const hourLabel = (index: number) => `${String(index).padStart(2, "0")} h`;
   const dailyIndices = [
     ...new Set([
       0,
@@ -172,8 +175,14 @@ export default function LineChart({
           const y = bottom - ((bottom - top) * i) / 3;
           return (
             <g key={i}>
-              <path d={`M${left},${y} H${right}`} stroke="#ffffff14" />
-              <path d={`M${left - 4},${y} H${left}`} stroke="#ffffff47" />
+              <path
+                d={`M${left},${y} H${right}`}
+                stroke="var(--chart-grid, #ffffff14)"
+              />
+              <path
+                d={`M${left - 4},${y} H${left}`}
+                stroke="var(--chart-axis, #ffffff47)"
+              />
               <text
                 x={left - 9}
                 y={y}
@@ -187,7 +196,7 @@ export default function LineChart({
         })}
         <path
           d={`M${left},${top} V${bottom} H${right}`}
-          stroke="#ffffff47"
+          stroke="var(--chart-axis, #ffffff47)"
           fill="none"
         />
         {lines.map(
@@ -220,7 +229,7 @@ export default function LineChart({
                   cy={last.y}
                   r={index ? 3 : 4}
                   fill={color}
-                  stroke="#ffffffb3"
+                  stroke="var(--chart-edge, #ffffffb3)"
                   strokeWidth="1.5"
                 />
               </g>
@@ -236,7 +245,10 @@ export default function LineChart({
             date.setDate(date.getDate() + i);
             return (
               <g key={i}>
-                <path d={`M${x},${bottom} v4`} stroke="#ffffff47" />
+                <path
+                  d={`M${x},${bottom} v4`}
+                  stroke="var(--chart-axis, #ffffff47)"
+                />
                 <text
                   x={monthlyAxis ? x : Math.max(14, Math.min(width - 14, x))}
                   y={bottom + 10}
@@ -249,18 +261,20 @@ export default function LineChart({
                         : "middle"
                   }
                 >
-                  {date.toLocaleDateString(
-                    "fr-FR",
-                    monthlyAxis
-                      ? {
-                          month: "short",
-                          year: "2-digit",
-                        }
-                      : {
-                          day: "2-digit",
-                          month: "2-digit",
-                        },
-                  )}
+                  {hourly
+                    ? hourLabel(i)
+                    : date.toLocaleDateString(
+                        "fr-FR",
+                        monthlyAxis
+                          ? {
+                              month: "short",
+                              year: "2-digit",
+                            }
+                          : {
+                              day: "2-digit",
+                              month: "2-digit",
+                            },
+                      )}
                 </text>
               </g>
             );
@@ -308,6 +322,7 @@ export default function LineChart({
           }}
         >
           <span>
+            {hourly && `${hourLabel(active)} · `}
             {selectedDate.toLocaleDateString("fr-FR", {
               day: "numeric",
               month: "long",

@@ -1,5 +1,7 @@
 import { predictionPeriods } from "../services/publications";
 import LineChart from "../components/TrendChart";
+import AudiencePanel from "../components/AudiencePanel";
+import PosterPanel from "../components/PosterPanel";
 import { useBingoReactionHistory } from "../services/bingoReactionHistory";
 import { vipPeriodStart, vipHistory } from "../services/vipHistory";
 import { useEffect, useState, type ReactNode, type CSSProperties } from "react";
@@ -18,6 +20,11 @@ import {
   Headphones,
   MessageCircle,
   ChevronRight,
+  CalendarDays,
+  Eraser,
+  ListFilter,
+  Plus,
+  ListChecks,
   ArrowUpRight,
   RefreshCw,
   Settings,
@@ -27,7 +34,7 @@ import {
 import { LuckyCross } from "../components/LuckyCross";
 import { auth } from "../services/firebase";
 import { asDate, dateLabel, useCollection, type Row } from "../services/data";
-import { Panel, Status } from "../components/ui";
+import { Status } from "../components/ui";
 const day = 86400000;
 const vipPeriods = [
   { days: 30, label: "30 jours" },
@@ -44,6 +51,7 @@ function readCleanedActivity(key: string): ActivityCounts {
 export default function Dashboard() {
   const [now, setNow] = useState(() => new Date());
   const [statistics, setStatistics] = useState(false);
+  const [pendingOnly, setPendingOnly] = useState(false);
   const [horizon, setHorizon] = useState(30);
   const start = new Date(
     now.getFullYear(),
@@ -51,7 +59,7 @@ export default function Dashboard() {
     now.getDate(),
   ).getTime();
   const month = new Date(now.getFullYear(), now.getMonth(), 1).getTime();
-  const reactionStart = new Date(
+  const historyStart = new Date(
     now.getFullYear(),
     now.getMonth(),
     now.getDate() - 29,
@@ -62,16 +70,16 @@ export default function Dashboard() {
     "created_at",
     0,
   );
-  const members = useCollection("user", "created_time", 0, start - 29 * day);
+  const members = useCollection("user", "created_time", 0, historyStart);
   const bingo = useCollection(
     "bingo",
     "date",
     0,
-    Math.min(month, reactionStart),
+    Math.min(month, historyStart),
   );
   const { history: reactions, error: reactionError } = useBingoReactionHistory(
     bingo.rows,
-    reactionStart,
+    historyStart,
     now,
     !bingo.loading && !bingo.error,
   );
@@ -147,9 +155,15 @@ export default function Dashboard() {
       active = false;
     };
   }, [recent.rows, recent.loading, recent.error, now]);
-  const registrations = members.rows.filter(
-    (r) => (asDate(r.created_time)?.getTime() ?? Infinity) <= now.getTime(),
-  );
+  const registrations = new Map<string, number>();
+  let registrationCount = 0;
+  for (const member of members.rows) {
+    const created = asDate(member.created_time);
+    if (!created || created.getTime() < historyStart || created > now) continue;
+    const key = created.toDateString();
+    registrations.set(key, (registrations.get(key) ?? 0) + 1);
+    registrationCount++;
+  }
   const monthBingo = bingo.rows.filter((r) => {
     const date = asDate(r.date)?.getTime();
     return date != null && date >= month && date <= now.getTime();
@@ -186,7 +200,9 @@ export default function Dashboard() {
       detail: draws.rows[0]
         ? `${draws.rows[0].tirage?.toUpperCase()} · ${draws.rows[0].periode}`
         : "Aucun tirage aujourd’hui",
-      status: draws.rows.length ? `${draws.rows.length} publiés` : "À publier",
+      status: draws.rows.length
+        ? `${draws.rows.length} publié${draws.rows.length > 1 ? "s" : ""}`
+        : "À publier",
       state: draws,
     },
     {
@@ -229,6 +245,11 @@ export default function Dashboard() {
       state: cross,
     },
   ];
+  const statusesKnown = operations.every(
+    ({ state }) => !state.loading && !state.error,
+  );
+  const remaining = operations.filter((operation) => !operation.ready);
+  const filtered = pendingOnly && statusesKnown && remaining.length > 0;
   const vipStart = vipPeriodStart(now, horizon);
   const user = auth.currentUser;
   const metric = (state: { loading: boolean; error: string }, count: number) =>
@@ -241,67 +262,106 @@ export default function Dashboard() {
         <div>
           <h1>Vue d’ensemble</h1>
           <small>
+            <CalendarDays size={14} aria-hidden="true" />
             {now.toLocaleDateString("fr-HT", { dateStyle: "full" })}
           </small>
         </div>
         <div className="actions">
+          <nav className="overview-shortcuts" aria-label="Actions rapides">
+            {[
+              { label: "Saisir un tirage", path: "/tirages", icon: Plus },
+              {
+                label: "Créer une prédiction",
+                path: "/predictions",
+                icon: ChartNoAxesCombined,
+              },
+              { label: "Gérer les membres", path: "/users", icon: Users },
+            ].map(({ label, path, icon: Icon }) => (
+              <Link key={path} to={path} title={label} aria-label={label}>
+                <Icon size={17} />
+                <span>{label}</span>
+              </Link>
+            ))}
+          </nav>
           <button
             className="refresh-dashboard"
             aria-label="Actualiser"
+            title="Actualiser"
             onClick={() => {
               clearActivityCounts();
               setNow(new Date());
             }}
           >
-            <RefreshCw size={19} />
+            <RefreshCw key={now.getTime()} size={18} />
           </button>
           <Link
             className="avatar account-link"
             to="/settings"
             aria-label="Paramètres du compte"
-            title="Paramètres du compte"
+            title={user?.email || "Paramètres du compte"}
           >
             {(user?.email || "A")[0].toUpperCase()}
             <Settings className="account-gear" size={16} aria-hidden="true" />
           </Link>
-          <span className="overview-email">{user?.email}</span>
         </div>
       </div>
       <div className="mobile-segments">
         <button
           className={!statistics ? "active" : ""}
+          aria-pressed={!statistics}
           onClick={() => setStatistics(false)}
         >
-          À traiter
+          <ListChecks size={16} /> À traiter
         </button>
         <button
           className={statistics ? "active" : ""}
+          aria-pressed={statistics}
           onClick={() => setStatistics(true)}
         >
-          Statistiques
+          <ChartNoAxesCombined size={16} /> Statistiques
         </button>
       </div>
       <div className="task-tiles">
         {[
           {
             title: "Paiements à traiter",
-            detail: `${metric(payments, payments.rows.length)} en attente`,
+            detail: (
+              <>
+                <b>{metric(payments, payments.rows.length)}</b> en attente
+              </>
+            ),
             icon: Receipt,
             path: "/payment-reviews",
             tone: "gold",
           },
           {
             title: "Service client",
-            detail: `${metric(support, waiting)} à traiter`,
+            detail: (
+              <>
+                <b>{metric(support, waiting)}</b> à traiter
+              </>
+            ),
             icon: Headphones,
             path: "/support-inbox",
             tone: "blue",
           },
           {
             title: "Activité BINGO",
-            detail: activity
-              ? `${activity.comments} commentaire${activity.comments === 1 ? "" : "s"} • ${activity.reactions} réaction${activity.reactions === 1 ? "" : "s"}`
-              : "—",
+            detail: activity ? (
+              <>
+                <span>
+                  <b>{activity.comments}</b> commentaire
+                  {activity.comments === 1 ? "" : "s"}
+                </span>
+                {" • "}
+                <span>
+                  <b>{activity.reactions}</b> réaction
+                  {activity.reactions === 1 ? "" : "s"}
+                </span>
+              </>
+            ) : (
+              "—"
+            ),
             icon: MessageCircle,
             path: "/publications/history",
             tone: "green",
@@ -328,8 +388,9 @@ export default function Dashboard() {
                   (activity.comments === 0 && activity.reactions === 0)
                 }
                 aria-label="Clean l’activité BINGO"
+                title="Remettre les compteurs à zéro"
               >
-                Clean
+                <Eraser size={17} />
               </button>
             )}
           </div>
@@ -353,12 +414,59 @@ export default function Dashboard() {
           .filter(Boolean)
           .join(" · ")}
       />
+      <div className="overview-panels">
+        <AudiencePanel refresh={now} />
+        <section className="operations panel">
+          <div className="operations-heading">
+            <h2>Aujourd’hui</h2>
+            <span className="operation-progress">
+              {statusesKnown
+                ? `${operations.length - remaining.length}/${operations.length}`
+                : "—"}
+            </span>
+            <button
+              type="button"
+              aria-pressed={filtered}
+              disabled={!statusesKnown || !remaining.length}
+              onClick={() => setPendingOnly(!filtered)}
+            >
+              <ListFilter size={15} />À publier{" "}
+              {statusesKnown ? remaining.length : "—"}
+            </button>
+          </div>
+          <div className="operation-list">
+            {(filtered ? remaining : operations).map((o) => {
+              const known = !o.state.loading && !o.state.error;
+              return (
+                <Link className="operation-row" key={o.label} to={o.path}>
+                  <span
+                    className="task-icon"
+                    style={{ "--icon-color": o.color } as CSSProperties}
+                  >
+                    <o.icon size={19} />
+                  </span>
+                  <div>
+                    <strong>{o.label}</strong>
+                    <small>{known ? o.detail : "—"}</small>
+                  </div>
+                  <span
+                    className={`operation-status ${known ? (o.ready ? "complete" : "pending") : ""}`}
+                  >
+                    {known ? o.status : "—"}
+                  </span>
+                  <ChevronRight size={15} />
+                </Link>
+              );
+            })}
+          </div>
+        </section>
+      </div>
       <section className="legacy-stats" aria-label="Statistiques" tabIndex={0}>
         <Stat
           title="VIP actifs"
           value={metric(vip, validVip.length)}
-          detail={`${renewal} à renouveler sous 7 jours`}
-          color="#16805C"
+          detail={`${metric(vip, renewal)} à renouveler sous 7 jours`}
+          color="var(--stat-vip)"
           icon={<Crown size={20} />}
           path="/users"
           footer={
@@ -396,8 +504,10 @@ export default function Dashboard() {
         <Stat
           title="Bingo mensuel"
           value={metric(bingo, monthBingo.length)}
-          detail="validés ce mois"
-          color="#4AC77D"
+          detail={
+            monthBingo.length === 1 ? "validé ce mois" : "validés ce mois"
+          }
+          color="var(--stat-bingo)"
           icon={<Trophy size={20} />}
           path="/publications/history"
           footer={
@@ -419,7 +529,7 @@ export default function Dashboard() {
               : "—"
           }
           detail="réactions sur 30 jours"
-          color="#62DFC0"
+          color="var(--stat-reactions)"
           icon={<ThumbsUp size={20} />}
           path="/publications/history"
           footer={
@@ -435,7 +545,7 @@ export default function Dashboard() {
         >
           <LineChart
             height={120}
-            start={reactionStart}
+            start={historyStart}
             values={reactions?.won ?? []}
             valueLabel="Gagné"
             comparison={{
@@ -448,114 +558,38 @@ export default function Dashboard() {
         </Stat>
         <Stat
           title="Nouveaux membres"
-          value={metric(members, registrations.length)}
-          detail="inscriptions sur 30 jours"
-          color="#3A7CA5"
+          value={metric(members, registrationCount)}
+          detail={
+            registrationCount === 1
+              ? "inscription sur 30 jours"
+              : "inscriptions sur 30 jours"
+          }
+          color="var(--stat-members)"
           icon={<Users size={20} />}
           path="/users"
           footer={
             <span>
-              {new Date(start - 29 * day).toLocaleDateString("fr-FR")} –{" "}
+              {new Date(historyStart).toLocaleDateString("fr-FR")} –{" "}
               {now.toLocaleDateString("fr-FR")}
             </span>
           }
         >
           <LineChart
             height={120}
-            values={Array.from(
-              { length: 30 },
-              (_, i) =>
-                registrations.filter((r) => {
-                  const t = asDate(r.created_time)?.getTime() || 0;
-                  return (
-                    t >= start - (29 - i) * day && t < start - (28 - i) * day
-                  );
-                }).length,
-            )}
-            start={start - 29 * day}
+            values={
+              members.loading || members.error
+                ? []
+                : Array.from({ length: 30 }, (_, i) => {
+                    const date = new Date(historyStart);
+                    date.setDate(date.getDate() + i);
+                    return registrations.get(date.toDateString()) ?? 0;
+                  })
+            }
+            start={historyStart}
           />
         </Stat>
       </section>
-      <div className="operational-panels">
-        <Panel
-          title="Aujourd’hui"
-          action={
-            <span className="badge">
-              {operations.filter((o) => o.ready).length}/4 prêtes
-            </span>
-          }
-        >
-          {operations.map((o) => (
-            <Link className="operation-row" key={o.label} to={o.path}>
-              <span
-                className="task-icon"
-                style={{ background: `${o.color}18`, color: o.color }}
-              >
-                <o.icon size={21} />
-              </span>
-              <div>
-                <strong>{o.label}</strong>
-                <small>{o.detail}</small>
-              </div>
-              <span className={`badge ${o.ready ? "green" : ""}`}>
-                {o.state.loading || o.state.error ? "—" : o.status}
-              </span>
-              <ChevronRight size={16} />
-            </Link>
-          ))}
-          <details className="pending-actions">
-            <summary>
-              Actions à traiter{" "}
-              <span className="badge">
-                {operations.filter((o) => !o.ready).length}
-              </span>
-            </summary>
-            {operations
-              .filter((o) => !o.ready)
-              .map((o) => (
-                <Link key={o.path} to={o.path}>
-                  {o.label}
-                  <ChevronRight size={16} />
-                </Link>
-              ))}
-          </details>
-        </Panel>
-        <Panel title="Actions rapides">
-          <div className="original-quick-actions">
-            {[
-              {
-                label: "Saisir un tirage",
-                path: "/tirages",
-                icon: Ticket,
-                color: "#E6B800",
-              },
-              {
-                label: "Créer une prédiction",
-                path: "/predictions",
-                icon: ChartNoAxesCombined,
-                color: "#6D5BD0",
-              },
-              {
-                label: "Gérer les membres",
-                path: "/users",
-                icon: Users,
-                color: "#3A7CA5",
-              },
-            ].map((o) => (
-              <Link to={o.path} key={o.path}>
-                <span
-                  className="task-icon"
-                  style={{ background: `${o.color}18`, color: o.color }}
-                >
-                  <o.icon size={21} />
-                </span>
-                <strong>{o.label}</strong>
-                <ChevronRight size={18} />
-              </Link>
-            ))}
-          </div>
-        </Panel>
-      </div>
+      <PosterPanel today={start} payments={vipTransactions} />
     </div>
   );
 }
@@ -608,7 +642,13 @@ function MonthGrid({ now, rows }: { now: Date; rows: Row[] }) {
   );
   const maximum = Math.max(1, ...counts),
     weeks = Math.ceil((offset + days) / 7);
-  const colors = ["#303941", "#194F35", "#267D4B", "#37A862", "#4AC77D"];
+  const colors = [
+    "var(--day-empty)",
+    "#87d4b5",
+    "#4eb68e",
+    "#26936a",
+    "#0b724d",
+  ];
   return (
     <div
       className="interactive-chart"
@@ -646,13 +686,9 @@ function MonthGrid({ now, rows }: { now: Date; rows: Row[] }) {
               style={{
                 gridColumn: 2 + ((offset + i) % 7),
                 gridRow: 2 + Math.floor((offset + i) / 7),
-                backgroundColor: future ? "#30394140" : colors[level],
+                backgroundColor: future ? "transparent" : colors[level],
                 borderColor:
-                  d === now.getDate()
-                    ? "#B8E9CB"
-                    : future
-                      ? "#6977801f"
-                      : "#69778033",
+                  d === now.getDate() ? "var(--stat-bingo)" : "var(--border)",
               }}
               aria-label={label}
             />

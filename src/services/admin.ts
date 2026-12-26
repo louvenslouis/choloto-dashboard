@@ -4,6 +4,7 @@ export async function callAdmin(
   name: string,
   data: Record<string, unknown>,
   region = "us-central1",
+  signal?: AbortSignal,
 ) {
   const token = await auth.currentUser?.getIdToken();
   if (!token) throw new Error("Reconnectez-vous.");
@@ -14,6 +15,7 @@ export async function callAdmin(
       "Content-Type": "application/json",
     },
     body: JSON.stringify({ data }),
+    signal,
   });
   const payload = await response.json();
   if (!response.ok || payload.error)

@@ -1,0 +1,216 @@
+import { asDate, type Row } from "./data";
+
+export const sources = ["bingo", "croix", "draw", "community"] as const;
+export type Source = (typeof sources)[number];
+const attributionWindow = 30 * 86400000;
+const time = (value: unknown) => asDate(value)?.getTime() ?? 0;
+const uidOf = (row: Row) => row.user_uid || row.user_ref?.id;
+const metrics = () => ({
+  sends: 0,
+  clicks: 0,
+  visitors: new Set<string>(),
+  accounts: new Set<string>(),
+  subscriptions: 0,
+  renewals: 0,
+  cents: { GDS: 0, USD: 0 },
+});
+export type PosterMetrics = ReturnType<typeof metrics>;
+export type PosterLink = {
+  id: string;
+  source: Source;
+  created: Date | null;
+  author?: string | null;
+  referral?: string;
+  publication?: string;
+  ticket?: number;
+  lastActivity: number;
+  stats: PosterMetrics;
+};
+
+export type PosterAuthor = {
+  uid: string | null | undefined;
+  stats: PosterMetrics;
+};
+
+// Visits to older links still count. Only legacy visits lack the original
+// sender and require a separate lookup when the author view is opened.
+export function posterAuthors(
+  links: PosterLink[],
+  older: ReadonlyMap<string, string | null>,
+): PosterAuthor[] {
+  const authors = new Map<PosterAuthor["uid"], PosterMetrics>();
+  for (const link of links) {
+    const uid = link.author !== undefined ? link.author : older.get(link.id);
+    const group = authors.get(uid) ?? metrics();
+    const { stats } = link;
+    group.sends += stats.sends;
+    group.clicks += stats.clicks;
+    group.subscriptions += stats.subscriptions;
+    group.renewals += stats.renewals;
+    group.cents.GDS += stats.cents.GDS;
+    group.cents.USD += stats.cents.USD;
+    for (const id of stats.visitors) group.visitors.add(id);
+    for (const id of stats.accounts) group.accounts.add(id);
+    authors.set(uid, group);
+  }
+  return [...authors]
+    .map(([uid, stats]) => ({ uid, stats }))
+    .sort(
+      (a, b) =>
+        Number(!a.uid) - Number(!b.uid) ||
+        b.stats.subscriptions - a.stats.subscriptions ||
+        b.stats.renewals - a.stats.renewals ||
+        b.stats.clicks - a.stats.clicks ||
+        b.stats.sends - a.stats.sends,
+    );
+}
+
+// Periods group shares by creation and visitors by opening date. Payments
+// follow those visitors for up to 30 days, across both sources together.
+export function posterStats(
+  links: Row[],
+  visits: Row[],
+  payments: Row[],
+  since: number,
+) {
+  const total = metrics();
+  const channels = {
+    bingo: metrics(),
+    croix: metrics(),
+    community: metrics(),
+    draw: metrics(),
+  };
+  const details = new Map<string, PosterLink>();
+  const byAccount = new Map<string, Row[]>();
+  function getLink(row: Row, id: string) {
+    let link = details.get(id);
+    if (!link) {
+      link = {
+        id,
+        source: row.source,
+        created: asDate(row.link_created_at),
+        author: row.author_uid,
+        referral: row.referral,
+        publication: row.publication_id,
+        ticket: row.ticket,
+        lastActivity: 0,
+        stats: metrics(),
+      };
+      details.set(id, link);
+    }
+    return link;
+  }
+  const groups = (link: PosterLink) => [
+    total,
+    channels[link.source],
+    link.stats,
+  ];
+
+  const events = new Set<string>();
+  for (const row of links) {
+    const created = time(row.created_at);
+    if (!sources.includes(row.source) || created < since || events.has(row.id))
+      continue;
+    events.add(row.id);
+    const link = getLink(row, row.share_id || row.id);
+    link.created ??= asDate(row.created_at);
+    link.author = row.author_uid ?? null;
+    link.lastActivity = Math.max(link.lastActivity, created);
+    for (const group of groups(link)) group.sends++;
+  }
+
+  // Newer openings take precedence, even when the visitor signed in later.
+  for (const visit of [...visits].sort(
+    (a, b) => time(b.opened_at) - time(a.opened_at),
+  )) {
+    const opened = time(visit.opened_at);
+    if (
+      visit.self ||
+      opened < since ||
+      !sources.includes(visit.source) ||
+      !visit.visitor_hash ||
+      !visit.share_id
+    )
+      continue;
+    const link = getLink(visit, visit.share_id);
+    link.lastActivity = Math.max(link.lastActivity, opened);
+    const uid = visit.user_uid;
+    const bound = time(visit.bound_at);
+    const identified =
+      uid && bound >= opened && bound - opened <= attributionWindow;
+    for (const group of groups(link)) {
+      group.clicks++;
+      group.visitors.add(visit.visitor_hash);
+      if (identified) group.accounts.add(uid);
+    }
+    if (identified) {
+      const previous = byAccount.get(uid) ?? [];
+      previous.push(visit);
+      byAccount.set(uid, previous);
+    }
+  }
+
+  const cancelled = new Set(
+    payments
+      .filter((p) => p.transaction_type === "cancellation")
+      .map(
+        (p) =>
+          p.related_transaction_ref?.id ??
+          p.related_transaction_ref?.path?.split("/").pop(),
+      ),
+  );
+  const seen = new Set<string>();
+  const paidBefore = new Set<string>();
+  const history = payments
+    .filter((p) => byAccount.has(uidOf(p)))
+    .sort((a, b) => time(a.created_at) - time(b.created_at));
+  for (const payment of history) {
+    const {
+      id,
+      transaction_type: type,
+      amount,
+      currency,
+      member_time_before: count,
+    } = payment;
+    const paid = time(payment.created_at);
+    if (
+      !paid ||
+      seen.has(id) ||
+      cancelled.has(id) ||
+      payment.payment_cancelled ||
+      (type != null && type !== "subscription" && type !== "renewal") ||
+      !Number.isFinite(amount) ||
+      amount <= 0 ||
+      (currency !== "GDS" && currency !== "USD")
+    )
+      continue;
+    seen.add(id);
+    const uid = uidOf(payment);
+    // Trial profiles already have end_sub and can be billed as "renewal".
+    const renewal =
+      paidBefore.has(uid) || (count == null ? type === "renewal" : count > 0);
+    paidBefore.add(uid);
+    const visit = byAccount
+      .get(uid)
+      ?.find(
+        (v) =>
+          time(v.bound_at) <= paid &&
+          paid - time(v.opened_at) <= attributionWindow,
+      );
+    if (!visit) continue;
+    const link = details.get(visit.share_id)!;
+    for (const group of groups(link)) {
+      if (renewal) group.renewals++;
+      else group.subscriptions++;
+      if (currency === "GDS") group.cents.GDS += Math.round(amount * 100);
+      else group.cents.USD += Math.round(amount * 100);
+    }
+  }
+  return {
+    total,
+    channels,
+    links: [...details.values()].sort(
+      (a, b) => b.lastActivity - a.lastActivity,
+    ),
+  };
+}

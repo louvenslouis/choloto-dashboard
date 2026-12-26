@@ -8,6 +8,12 @@ export default defineConfig({
     {
       name: "community-moderation-fixture",
       configureServer(server) {
+        server.middlewares.use("/fixture/audience", (_request, response) => {
+          response.setHeader("Content-Type", "application/json");
+          response.end(
+            JSON.stringify({ result: { visitors: null, active: 0 } }),
+          );
+        });
         server.middlewares.use(
           "/fixture/community-actions",
           (_request, response) => {
@@ -37,5 +43,5 @@ export default defineConfig({
       { find: "firebase/auth", replacement: local("./auth.ts") },
     ],
   },
-  server: { host: "127.0.0.1", port: 5174, strictPort: true },
+  server: { host: "127.0.0.1", port: 5174, strictPort: true, hmr: false },
 });
