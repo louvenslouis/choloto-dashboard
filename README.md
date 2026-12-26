@@ -97,6 +97,8 @@ firebase deploy --project choloto-6aa5b --only functions:functions:setDashboardP
 
 ## Landing page choloto.com
 
+L’interrupteur dans **Paramètres → Pop-up de choloto.com** enregistre directement l’état du pop-up et de sa miniature. La fonction `/api/vip-popup?settings` lit et écrit le booléen `enabled`. La clé KV `vip-popup-enabled` est indépendante du fichier image. Si elle est absente, le pop-up reste activé par défaut.
+
 Dans **Support → Bot → Plans**, utiliser **Publier** pour enregistrer les offres. La fonction Cloudflare Pages `/api/pricing` lit uniquement le champ `plans` de `support_bot/config` et retourne les tarifs actifs au site. GitHub Pages génère séparément une copie de secours dans le dépôt `cholotohaiti`.
 
 Dans **Paramètres → Pop-up de choloto.com → Modifier le visuel**, sélectionner un JPEG, PNG ou WebP de 20 Mo maximum puis vérifier l’aperçu et publier. Le navigateur conserve les proportions et convertit l’image en JPEG, avec un grand côté de 1 800 pixels maximum. La fonction `/api/vip-popup` vérifie la session Firebase et les droits d’administration à chaque écriture. La clé `vip-popup.jpg` de l’espace Cloudflare KV `CHOLOTO_LANDING` sert le pop-up et la miniature. En l’absence de visuel personnalisé, le service redirige vers `https://choloto.com/vipjuin.jpeg`.

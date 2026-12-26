@@ -2,6 +2,51 @@ import { test, expect } from "@playwright/test";
 import { readFileSync } from "node:fs";
 
 for (const width of [360, 1280]) {
+  test("activation du pop-up à " + width + " px", async ({ page }) => {
+    const url = "https://ladministrateur.choloto.com/api/vip-popup";
+    let enabled = true;
+    let writes = 0;
+    const headers = { "access-control-allow-origin": "*" };
+    await page.setViewportSize({ width, height: 800 });
+    await page.route(/^https:/, (r) => r.abort());
+    await page.route(url, (r) => r.fulfill({ path: "public/logo.png" }));
+    await page.route(url + "?settings", (r) => {
+      const req = r.request();
+      if (req.method() === "GET")
+        return r.fulfill({ headers, json: { enabled } });
+      expect(req.method()).toBe("PUT");
+      expect(req.headers().authorization).toBe("Bearer fixture-token");
+      expect(req.postDataJSON()).toEqual({ enabled: !enabled });
+      if (++writes === 1) return r.fulfill({ headers, status: 503 });
+      enabled = req.postDataJSON().enabled;
+      return r.fulfill({ headers, status: 204 });
+    });
+    await page.goto("/settings");
+    const toggle = page.getByRole("switch", { name: "Pop-up de choloto.com" });
+    const panel = page.locator(".panel").filter({ has: toggle });
+    await expect(toggle).toBeChecked();
+    await toggle.click();
+    await expect(panel.getByRole("alert")).toBeVisible();
+    await expect(toggle).toBeChecked();
+    await toggle.click();
+    await expect(toggle).not.toBeChecked();
+    await expect(panel.getByRole("alert")).toHaveCount(0);
+    await page.reload();
+    await expect(toggle).toBeVisible();
+    await expect(toggle).not.toBeChecked();
+    await expect(
+      panel.getByRole("button", { name: "Modifier le visuel" }),
+    ).toBeEnabled();
+    await toggle.focus();
+    await page.keyboard.press("Space");
+    await expect(toggle).toBeChecked();
+    await expect(panel.locator("img")).toBeVisible();
+    expect(await panel.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
+      true,
+    );
+    await panel.screenshot({ path: `test-results/popup-switch-${width}.png` });
+    expect(writes).toBe(3);
+  });
   test(
     "publication avec aperçu du pop-up à " + width + " px",
     async ({ page }) => {
@@ -10,6 +55,12 @@ for (const width of [360, 1280]) {
       let attempts = 0;
       await page.setViewportSize({ width, height: 800 });
       await page.route(/^https:/, (route) => route.abort());
+      await page.route(endpoint + "?settings", (r) =>
+        r.fulfill({
+          headers: { "access-control-allow-origin": "*" },
+          json: { enabled: false },
+        }),
+      );
       await page.route(endpoint, (route) => {
         const req = route.request();
         if (req.method() === "GET")

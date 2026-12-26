@@ -31,6 +31,7 @@ vi.mock("../services/support", () => ({
 vi.mock("../services/vipBadges", () => ({
   useVipBadgeTiers: () => ({ tiers: [], loading: false, error: "" }),
 }));
+vi.mock("../components/LandingPopupSettings", () => ({ default: () => null }));
 vi.mock("../services/communityModeration", () => ({
   cleanExpiredCommunity: mocks.cleanupCommunity,
 }));

@@ -1,6 +1,7 @@
 import config from "../../shared/firebase.json";
 
 const key = "vip-popup.jpg";
+const enabledKey = "vip-popup-enabled";
 const origins = new Set([
   "https://ladministrateur.choloto.com",
   "https://choloto-dashboard.pages.dev",
@@ -29,6 +30,7 @@ async function isAdmin(token) {
 }
 
 export async function onRequest({ request, env }) {
+  const settings = new URL(request.url).searchParams.has("settings");
   const headers = {
     "cache-control": "no-store",
     "x-content-type-options": "nosniff",
@@ -36,6 +38,15 @@ export async function onRequest({ request, env }) {
   const reply = (status) => new Response(null, { status, headers });
   try {
     if (request.method === "GET" || request.method === "HEAD") {
+      if (settings) {
+        headers["access-control-allow-origin"] = "*";
+        const value = await env.CHOLOTO_LANDING.get(enabledKey);
+        // Existing installations have no switch yet and show the promotion.
+        const enabled = value == null || value === "true";
+        return request.method === "HEAD"
+          ? reply(200)
+          : Response.json({ enabled }, { headers });
+      }
       const image = await env.CHOLOTO_LANDING.get(key, "arrayBuffer");
       if (!image) {
         headers.location = "https://choloto.com/vipjuin.jpeg";
@@ -61,10 +72,26 @@ export async function onRequest({ request, env }) {
       ?.match(/^Bearer (\S+)$/)?.[1];
     if (!token) return reply(401);
     const size = Number(request.headers.get("content-length"));
-    if (!Number.isInteger(size) || size < 4 || size > 2_000_000)
+    if (
+      !Number.isInteger(size) ||
+      size < 4 ||
+      size > (settings ? 128 : 2_000_000)
+    )
       return reply(413);
-    if (request.headers.get("content-type") !== "image/jpeg") return reply(415);
+    const type = request.headers.get("content-type")?.split(";")[0];
+    if (type !== (settings ? "application/json" : "image/jpeg"))
+      return reply(415);
     if (!(await isAdmin(token))) return reply(403);
+    if (settings) {
+      const payload = await request.json().catch(() => null);
+      if (
+        typeof payload?.enabled !== "boolean" ||
+        Object.keys(payload).length !== 1
+      )
+        return reply(400);
+      await env.CHOLOTO_LANDING.put(enabledKey, String(payload.enabled));
+      return reply(204);
+    }
     const bytes = new Uint8Array(await request.arrayBuffer());
     if (
       bytes.length !== size ||

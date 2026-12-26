@@ -61,31 +61,85 @@ describe("Pop-up de la landing page", () => {
   const origin = "https://ladministrateur.choloto.com";
   const url = origin + "/api/vip-popup";
   const image = Uint8Array.of(255, 216, 255, 10, 255, 217);
+  type Storage = Map<string, Uint8Array | string>;
   const run = (
-    store: Map<string, Uint8Array>,
+    store: Storage,
     method = "PUT",
     headers = {},
-    body = image,
+    body: Uint8Array<ArrayBuffer> | string = image,
+    settings = false,
   ) =>
     onRequest({
       env: {
         CHOLOTO_LANDING: {
           get: (k: string) => store.get(k),
-          put: (k: string, data: Uint8Array) => store.set(k, data),
+          put: (k: string, data: Uint8Array | string) => store.set(k, data),
         },
       },
-      request: new Request(url, {
+      request: new Request(settings ? url + "?settings" : url, {
         method,
         headers: {
           origin,
           authorization: "Bearer example",
           "content-length": String(body.length),
-          "content-type": "image/jpeg",
+          "content-type": settings ? "application/json" : "image/jpeg",
           ...headers,
         },
         body: method === "PUT" ? body : undefined,
       }),
     });
+  it("active par défaut et conserve le visuel pendant la désactivation", async () => {
+    const kv: Storage = new Map();
+    vi.stubGlobal("fetch", async () =>
+      Response.json({
+        users: [{ localId: "admin", customAttributes: '{"admin":true}' }],
+      }),
+    );
+    const read = async () => {
+      const res = await run(kv, "GET", {}, "", true);
+      expect(res.headers.get("access-control-allow-origin")).toBe("*");
+      expect(res.headers.get("cache-control")).toBe("no-store");
+      return res.json();
+    };
+    expect(await read()).toEqual({ enabled: true });
+    expect((await run(kv)).status).toBe(204);
+    for (const enabled of [false, true]) {
+      expect(
+        (await run(kv, "PUT", {}, JSON.stringify({ enabled }), true)).status,
+      ).toBe(204);
+      expect(await read()).toEqual({ enabled });
+      expect(
+        new Uint8Array(await (await run(kv, "GET")).arrayBuffer()),
+      ).toEqual(image);
+      expect((await run(kv)).status).toBe(204);
+      expect(await read()).toEqual({ enabled });
+    }
+  });
+  it("refuse les réglages non autorisés et les valeurs ambiguës", async () => {
+    const kv: Storage = new Map();
+    const body = '{"enabled":false}';
+    vi.stubGlobal("fetch", async () =>
+      Response.json({ users: [{ localId: "member" }] }),
+    );
+    expect(
+      (await run(kv, "PUT", { authorization: "" }, body, true)).status,
+    ).toBe(401);
+    expect((await run(kv, "PUT", {}, body, true)).status).toBe(403);
+    vi.stubGlobal("fetch", async () =>
+      Response.json({
+        users: [{ localId: "admin", customAttributes: '{"admin":true}' }],
+      }),
+    );
+    for (const bad of [
+      '{"enabled":"false"}',
+      '{"enabled":false,"image":1}',
+      "null",
+      "invalid",
+    ]) {
+      expect((await run(kv, "PUT", {}, bad, true)).status).toBe(400);
+    }
+    expect(kv.size).toBe(0);
+  });
   it("refuse les publications sans autorisation, le faux JPEG et les fichiers trop grands", async () => {
     const kv = new Map();
     const lookup = vi.fn(async () =>
