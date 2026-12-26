@@ -6,6 +6,7 @@ import {
   RefreshCw,
   ShieldBan,
   Trash2,
+  UserRound,
 } from "lucide-react";
 import {
   Field,
@@ -16,6 +17,7 @@ import {
   useAction,
 } from "../components/ui";
 import { communityMediaUrl, moderate } from "../services/communityModeration";
+import type { CommunityAuthor } from "../services/communityStore";
 
 type View = "reported" | "all" | "suspensions";
 type Content = {
@@ -24,12 +26,18 @@ type Content = {
   media?: "image" | "voice";
   createdAt: number;
   expiresAt?: number;
+  author?: CommunityAuthor;
   authorRef: string | null;
   commentCount: number;
   reportCount: number;
   reportVersion: number;
 };
-type Suspension = { id: string; until: number; startedAt: number };
+type Suspension = {
+  id: string;
+  author?: CommunityAuthor;
+  until: number;
+  startedAt: number;
+};
 type Decision =
   | {
       type: "suspend" | "remove" | "resolve";
@@ -160,6 +168,28 @@ function PageFooter({ feed }: { feed: ReturnType<typeof useModerationPage> }) {
   );
 }
 
+function AuthorIdentity({ item }: { item: Content | Suspension }) {
+  const { author } = item;
+  const uid = author?.uid ?? ("until" in item ? item.id : item.authorRef);
+  const label = author?.name || author?.contact;
+  const created = "createdAt" in item ? date(item.createdAt) : null;
+  if (!uid) return created && <small>{created}</small>;
+  return (
+    <div className="comment-identity moderation-author">
+      <span className="avatar" aria-hidden="true">
+        {label ? label[0].toUpperCase() : <UserRound size={17} />}
+      </span>
+      <div>
+        <strong>{label || `Compte · ${uid}`}</strong>
+        {author?.name && author.contact !== author.name && (
+          <small>{author.contact || uid}</small>
+        )}
+        {created && <small>{created}</small>}
+      </div>
+    </div>
+  );
+}
+
 function PublicationContent({ item }: { item: Content }) {
   const [failed, setFailed] = useState(false);
   return (
@@ -210,7 +240,7 @@ function ContentActions({
           <Flag size={15} /> Classer
         </button>
       )}
-      {item.authorRef && (
+      {(item.author || item.authorRef) && (
         <button onClick={() => decide({ ...target, type: "suspend" })}>
           <ShieldBan size={15} /> Suspendre l’auteur
         </button>
@@ -237,10 +267,7 @@ function Comments({
     <section className="moderation-comments" aria-label="Commentaires">
       {feed.items.map((item) => (
         <article key={item.id} className="publication">
-          <small>
-            {date(item.createdAt)}
-            {item.authorRef && ` · Compte ${item.authorRef}`}
-          </small>
+          <AuthorIdentity item={item} />
           <p>{item.text}</p>
           <ContentActions item={item} postId={postId} comment decide={decide} />
         </article>
@@ -303,6 +330,11 @@ function DecisionDialog({
           void submit();
         }}
       >
+        <AuthorIdentity
+          item={
+            decision.type === "lift" ? decision.suspension : decision.content
+          }
+        />
         {decision.type === "lift" ? (
           <p>Fin prévue le {date(decision.suspension.until)}</p>
         ) : (
@@ -355,10 +387,7 @@ function ContentList({
       {feed.items.map((item) => (
         <article key={item.id} className="publication moderation-item">
           <div className="actions">
-            <small>
-              {date(item.createdAt)}
-              {item.authorRef && ` · Compte ${item.authorRef}`}
-            </small>
+            <AuthorIdentity item={item} />
             {item.reportCount > 0 && (
               <span className="badge">
                 {item.reportCount} signalement{item.reportCount > 1 ? "s" : ""}
@@ -396,7 +425,7 @@ function Suspensions({ decide }: { decide: (d: Decision) => void }) {
     >
       {feed.items.map((item) => (
         <article key={item.id} className="publication">
-          <strong>Compte · {item.id.slice(0, 8)}</strong>
+          <AuthorIdentity item={item} />
           <p>
             Du {date(item.startedAt)} au {date(item.until)}
           </p>

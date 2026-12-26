@@ -24,8 +24,17 @@ const day = 86400000;
 const size = 30;
 const children = ["body", "comments", "likes", "proofs", "reports", "review"];
 type Fields = Record<string, unknown>;
-type Row = { id: string; [key: string]: unknown };
+export type CommunityAuthor = { uid: string; name?: string; contact?: string };
+type Row = { id: string; author?: CommunityAuthor; [key: string]: unknown };
 type Result = { items: Row[]; nextCursor: string | null; serverTime: number };
+function authorFields(uid: unknown) {
+  if (typeof uid !== "string" || !uid || uid.includes("/"))
+    return { authorRef: null };
+  return { authorRef: uid.slice(0, 8), author: { uid } };
+}
+function profileText(value: unknown) {
+  return typeof value === "string" ? value.trim() : "";
+}
 async function digest(value: string) {
   const bytes = await crypto.subtle.digest(
     "SHA-256",
@@ -101,6 +110,40 @@ export class CommunityModerationStore {
     return doc(this.db, "communityFeed", id);
   }
   async list(action: string, fields: Fields, now: number): Promise<Result> {
+    const page = await this.listPage(action, fields, now);
+    const uids = new Set(
+      page.items.flatMap(({ author }) => (author ? [author.uid] : [])),
+    );
+    if (!uids.size) return page;
+
+    // One lookup per page (at most 30 distinct accounts). Only the dashboard
+    // receives these fields, never the public content or the archive.
+    const profiles = await getDocsFromServer(
+      query(collection(this.db, "user"), where(documentId(), "in", [...uids])),
+    ).catch(() => null);
+    // Keep moderation available by UID if the directory is unavailable.
+    if (!profiles) return page;
+    const byUid = new Map(
+      profiles.docs.map((profile) => [profile.id, profile.data()]),
+    );
+    for (const { author } of page.items) {
+      if (!author) continue;
+      const profile = byUid.get(author.uid);
+      if (!profile || ("uid" in profile && profile.uid !== author.uid))
+        continue;
+      const name = profileText(profile.display_name);
+      const contact =
+        profileText(profile.email) || profileText(profile.phone_number);
+      if (name) author.name = name;
+      if (contact) author.contact = contact;
+    }
+    return page;
+  }
+  private async listPage(
+    action: string,
+    fields: Fields,
+    now: number,
+  ): Promise<Result> {
     if (action === "suspensions")
       return list(
         query(
@@ -112,6 +155,7 @@ export class CommunityModerationStore {
         now,
         async (item) => ({
           id: item.id,
+          author: { uid: item.id },
           until: item.get("until").toMillis(),
           startedAt: item.get("startedAt").toMillis(),
         }),
@@ -126,13 +170,12 @@ export class CommunityModerationStore {
         fields.cursor,
         now,
         async (item) => {
-          const uid = item.get("uid") as string;
           return {
             id: item.id,
             text: item.get("text"),
             createdAt: item.get("createdAt").toMillis(),
             expiresAt: parent.get("createdAt").toMillis() + day,
-            authorRef: uid?.slice(0, 8) ?? null,
+            ...authorFields(item.get("uid")),
             commentCount: 0,
             reportCount: 0,
             reportVersion: 0,
@@ -165,7 +208,6 @@ export class CommunityModerationStore {
           getDocFromServer(doc(ref, "body", "post")),
           total(visibleComments(ref)),
         ]);
-        const uid = body.data()?.uid as string | undefined;
         if (!body.exists()) return null;
         return {
           id: ref.id,
@@ -176,7 +218,7 @@ export class CommunityModerationStore {
           media: body.get("media"),
           createdAt: item.get("createdAt").toMillis(),
           expiresAt: item.get("createdAt").toMillis() + day,
-          authorRef: uid?.slice(0, 8) ?? null,
+          ...authorFields(body.get("uid")),
           commentCount,
           reportCount: outstanding,
           reportVersion: reports,

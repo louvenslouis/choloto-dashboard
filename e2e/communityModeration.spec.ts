@@ -14,6 +14,16 @@ for (const mobile of [false, true]) {
     const postId = "a".repeat(64);
     const commentId = "b".repeat(64);
     const authorId = "9".repeat(64);
+    const publisher = {
+      uid: "9".repeat(8) + "1".repeat(56),
+      name: "Mireille Jean",
+      contact: "mireille@example.com",
+    };
+    const commenter = {
+      uid: authorId,
+      name: "Paul Louis",
+      contact: "paul.louis@example.com",
+    };
     const now = Date.now();
     let removed = false,
       commentRemoved = false,
@@ -27,7 +37,8 @@ for (const mobile of [false, true]) {
         id: postId,
         text: "Bon dimanche à toute la communauté !",
         createdAt: now,
-        authorRef: "12345678",
+        authorRef: publisher.uid.slice(0, 8),
+        author: publisher,
         commentCount: commentRemoved ? 0 : 1,
         reportCount,
         reportVersion: 7,
@@ -37,6 +48,7 @@ for (const mobile of [false, true]) {
         text: "Bon dimanche !",
         createdAt: now,
         authorRef: authorId.slice(0, 8),
+        author: commenter,
         commentCount: 0,
         reportCount: 0,
       };
@@ -47,14 +59,21 @@ for (const mobile of [false, true]) {
         items = removed || (d.reported && !reportCount) ? [] : [post];
       else if (d.action === "comments") items = commentRemoved ? [] : [comment];
       else if (d.action === "suspensions")
-        items = until ? [{ id: authorId, until, startedAt: now }] : [];
+        items = until
+          ? [{ id: authorId, author: commenter, until, startedAt: now }]
+          : [];
       else {
         actions.push(d.action);
         if (d.action === "suspend") {
-          expect(d).toMatchObject({ id: postId, commentId, days: 3 });
+          expect(d).toEqual({
+            action: "suspend",
+            id: postId,
+            commentId,
+            days: 3,
+          });
           until = now + 3 * 86400000;
         } else if (d.action === "lift") {
-          expect(d).toMatchObject({ id: authorId, until });
+          expect(d).toEqual({ action: "lift", id: authorId, until });
           until = 0;
         } else if (d.action === "resolve") {
           expect(d).toMatchObject({ id: postId, reportVersion: 7 });
@@ -81,6 +100,8 @@ for (const mobile of [false, true]) {
     } else await page.getByRole("link", { name: "Modération" }).click();
     const main = page.locator("main");
     await expect(main.getByText("2 signalements")).toBeVisible();
+    await expect(main.getByText(publisher.name)).toBeVisible();
+    await expect(main.getByText(publisher.contact)).toBeVisible();
     async function openComments() {
       await main
         .getByRole("button", { name: "Commentaires (1)", exact: true })
@@ -88,12 +109,16 @@ for (const mobile of [false, true]) {
       return main.getByRole("region", { name: "Commentaires" });
     }
     const comments = await openComments();
+    await expect(comments.getByText(commenter.name)).toBeVisible();
+    await expect(comments.getByText(commenter.contact)).toBeVisible();
+    await expect(comments.getByText(publisher.name)).toHaveCount(0);
     await expect(
       comments.getByText("Bon dimanche !", { exact: true }),
     ).toBeVisible();
     if (process.env.MODERATION_CAPTURES)
       await page.screenshot({
         path: `/private/tmp/choloto-moderation-${mobile ? "mobile" : "desktop"}.png`,
+        animations: "disabled",
       });
     expect(
       await page.evaluate(
@@ -102,6 +127,14 @@ for (const mobile of [false, true]) {
     ).toBe(true);
     await comments.getByRole("button", { name: "Suspendre l’auteur" }).click();
     const dialog = page.getByRole("dialog");
+    await expect(dialog.getByText(commenter.name)).toBeVisible();
+    await expect(dialog.getByText(commenter.contact)).toBeVisible();
+    await expect(dialog.getByText(publisher.name)).toHaveCount(0);
+    if (process.env.MODERATION_CAPTURES)
+      await page.screenshot({
+        path: `/private/tmp/choloto-suspension-${mobile ? "mobile" : "desktop"}.png`,
+        animations: "disabled",
+      });
     const duration = dialog.getByRole("spinbutton");
     await duration.fill("0");
     await dialog.getByRole("button", { name: "Suspendre l’auteur" }).click();
@@ -112,8 +145,10 @@ for (const mobile of [false, true]) {
     await main
       .getByRole("button", { name: "Suspensions", exact: true })
       .click();
-    await expect(main.getByText("Compte · 99999999")).toBeVisible();
+    await expect(main.getByText(commenter.name)).toBeVisible();
+    await expect(main.getByText(commenter.contact)).toBeVisible();
     await main.getByRole("button", { name: "Lever la suspension" }).click();
+    await expect(dialog.getByText(commenter.name)).toBeVisible();
     await dialog.getByRole("button", { name: "Lever la suspension" }).click();
     await expect(main.getByText("Aucun élément")).toBeVisible();
     await main
@@ -124,6 +159,7 @@ for (const mobile of [false, true]) {
     )
       .getByRole("button", { name: "Supprimer" })
       .click();
+    await expect(dialog.getByText(commenter.name)).toBeVisible();
     await dialog
       .getByRole("button", { name: "Supprimer le commentaire" })
       .click();
@@ -131,6 +167,7 @@ for (const mobile of [false, true]) {
       main.getByRole("button", { name: "Commentaires (0)" }),
     ).toBeVisible();
     await main.getByRole("button", { name: "Classer", exact: true }).click();
+    await expect(dialog.getByText(publisher.name)).toBeVisible();
     await dialog
       .getByRole("button", { name: "Classer les signalements" })
       .click();
@@ -138,7 +175,9 @@ for (const mobile of [false, true]) {
     await main
       .getByRole("button", { name: "Publications", exact: true })
       .click();
+    await expect(main.getByText(publisher.name)).toBeVisible();
     await main.getByRole("button", { name: "Supprimer" }).click();
+    await expect(dialog.getByText(publisher.name)).toBeVisible();
     await dialog.getByRole("button", { name: "Annuler" }).click();
     await main.getByRole("button", { name: "Supprimer" }).click();
     await dialog
@@ -148,6 +187,48 @@ for (const mobile of [false, true]) {
     expect(actions).toEqual(["suspend", "lift", "remove", "resolve", "remove"]);
   });
 }
+
+test("le compte reste identifiable sur mobile si le profil est incomplet ou absent", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  const email = "tres.longue.adresse.pour.ce.compte@example.com";
+  const uid = "b".repeat(64);
+  await page.route("**/fixture/community-actions", (route) =>
+    route.fulfill({
+      json: {
+        result: {
+          items: [{ uid: "member", contact: email }, { uid }].map(
+            (author, i) => ({
+              id: String(i),
+              author,
+              authorRef: author.uid.slice(0, 8),
+              createdAt: Date.now(),
+              commentCount: 0,
+              reportCount: 1,
+              text: "Bonjour",
+            }),
+          ),
+          nextCursor: null,
+        },
+      },
+    }),
+  );
+  await page.goto("/moderation");
+  await expect(page.getByText(email)).toBeVisible();
+  await expect(page.getByText(`Compte · ${uid}`)).toBeVisible();
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
+  await page.getByRole("button", { name: "Suspendre l’auteur" }).last().click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByText(`Compte · ${uid}`)).toBeVisible();
+  expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
+    true,
+  );
+});
 
 test("la publication et son dialogue disparaissent à l’échéance serveur", async ({
   page,
@@ -179,6 +260,7 @@ test("la publication et son dialogue disparaissent à l’échéance serveur", a
     }),
   );
   await page.goto("/moderation");
+  await expect(page.getByText("Compte · 12345678")).toBeVisible();
   await page.getByRole("button", { name: "Supprimer", exact: true }).click();
   await expect(page.getByRole("dialog")).toContainText(
     "Statut en fin de journée",

@@ -37,6 +37,11 @@ const member = connect("member", {
   sub: "direct-member",
   firebase: { sign_in_provider: "password" },
 });
+const commenter = connect("commenter", {
+  sub: "direct-member-2",
+  firebase: { sign_in_provider: "password" },
+});
+const guest = connect("guest", null);
 const seed = connect("seed", "owner");
 const store = new CommunityModerationStore(moderator);
 const sha = (value) => createHash("sha256").update(value).digest("hex");
@@ -44,13 +49,45 @@ const day = 86400000,
   now = Date.now();
 const id = sha("moderation integration"),
   cid = sha("comment"),
-  actor = "direct-member";
+  actor = "direct-member",
+  commenterId = "direct-member-2";
 const path = "communityFeed/" + id;
 const target = (id) => doc(seed, "communityFeed", id);
 async function exists(ref) {
   return (await getDocFromServer(ref)).exists();
 }
 try {
+  const author = {
+    uid: actor,
+    name: "Mireille Jean",
+    contact: "mireille@example.com",
+  };
+  const replyAuthor = {
+    uid: commenterId,
+    name: "Paul Louis",
+    contact: "paul@example.com",
+  };
+  const profile = doc(member, "user", actor);
+  assert.equal(await exists(profile), false);
+  await setDoc(profile, {
+    uid: actor,
+    display_name: author.name,
+    email: author.contact,
+    phone_number: "not returned",
+    community_hidden_authors: ["private"],
+  });
+  // Legacy profile with no uid field, same eight-character prefix as the publisher.
+  const legacy = doc(commenter, "user", commenterId);
+  assert.equal(await exists(legacy), false);
+  await setDoc(legacy, {
+    display_name: replyAuthor.name,
+    email: replyAuthor.contact,
+  });
+  for (const reader of [member, guest]) {
+    await assert.rejects(getDocFromServer(doc(reader, "user", commenterId)), {
+      code: "permission-denied",
+    });
+  }
   const post = doc(member, path);
   const batch = writeBatch(member);
   batch.set(post, { removed: false, createdAt: serverTimestamp() });
@@ -60,10 +97,10 @@ try {
     originalHash: sha("Bonjour"),
   });
   await batch.commit();
-  const comment = doc(post, "comments", cid);
+  const comment = doc(commenter, path, "comments", cid);
   await setDoc(comment, {
     text: "Merci",
-    uid: actor,
+    uid: commenterId,
     createdAt: serverTimestamp(),
   });
   const key = "m" + sha(id + ":" + actor);
@@ -72,6 +109,7 @@ try {
   const flagged = await store.list("posts", { reported: true }, Date.now());
   const item = flagged.items.find((x) => x.id === id);
   assert.equal(item.media, undefined);
+  assert.deepEqual(item.author, author);
   await setDoc(
     doc(target(id), "body/post"),
     {
@@ -86,23 +124,38 @@ try {
   ).items.find((x) => x.id === id);
   assert.equal(voice.media, "voice");
   assert.equal(voice.text, "");
+  assert.deepEqual(voice.author, author);
   assert.equal(item.authorRef, actor.slice(0, 8));
   assert.equal(item.reportCount, 1);
   assert.equal(item.commentCount, 1);
   const comments = await store.list("comments", { id }, Date.now());
   assert.equal(comments.items[0].text, "Merci");
+  assert.deepEqual(comments.items[0].author, replyAuthor);
+  for (const reader of [member, guest]) {
+    const visible = await new CommunityModerationStore(reader).list(
+      "comments",
+      { id },
+      now,
+    );
+    assert.equal(visible.items[0].text, "Merci");
+    assert.deepEqual(visible.items[0].author, { uid: commenterId });
+  }
   await store.decide("suspend", { id, commentId: cid, days: 2 }, now);
   const bans = await store.list("suspensions", {}, now);
+  assert.equal(bans.items[0].id, commenterId);
+  assert.deepEqual(bans.items[0].author, replyAuthor);
   assert.equal(bans.items[0].until, now + 2 * day);
   await assert.rejects(
-    setDoc(doc(post, "comments", sha("suspended")), {
+    setDoc(doc(commenter, path, "comments", sha("suspended")), {
       text: "blocked",
-      uid: actor,
+      uid: commenterId,
       createdAt: serverTimestamp(),
     }),
   );
-  await assert.rejects(store.decide("lift", { id: actor, until: now }, now));
-  await store.decide("lift", { id: actor, until: now + 2 * day }, now);
+  await assert.rejects(
+    store.decide("lift", { id: commenterId, until: now }, now),
+  );
+  await store.decide("lift", { id: commenterId, until: now + 2 * day }, now);
   await store.decide("remove", { id, commentId: cid }, now);
   assert.equal((await store.list("comments", { id }, now)).items.length, 0);
   await assert.rejects(store.decide("resolve", { id, reportVersion: 0 }, now));
@@ -118,6 +171,14 @@ try {
   assert.equal(await exists(doc(seed, path + "/body/post")), false);
   // Also exercise ties in pagination and cleanup after a previous tab stopped.
   const create = writeBatch(seed);
+  create.set(doc(seed, "user", "page-author-0"), {
+    uid: actor,
+    display_name: "Wrong account",
+  });
+  create.set(doc(seed, "user", "page-author-1"), {
+    display_name: "   ",
+    phone_number: "+1 202 555 0142",
+  });
   const expired = sha("expired integration"),
     intact = sha("intact integration");
   for (const [id, createdAt] of [
@@ -139,7 +200,7 @@ try {
     create.set(ref, { removed: false, createdAt: Timestamp.fromMillis(now) });
     create.set(doc(ref, "body/post"), {
       text: "page",
-      uid: actor,
+      uid: "page-author-" + i,
       originalHash: sha("page"),
     });
   }
@@ -155,6 +216,16 @@ try {
   const head = await store.list("posts", {}, now);
   const tail = await store.list("posts", { cursor: head.nextCursor }, now);
   assert.equal(head.items.length, 30);
+  const listed = new Map(
+    [...head.items, ...tail.items].map((row) => [row.id, row.author]),
+  );
+  assert.deepEqual(listed.get(intact), author);
+  assert.deepEqual(listed.get(sha("page-0")), { uid: "page-author-0" });
+  assert.deepEqual(listed.get(sha("page-1")), {
+    uid: "page-author-1",
+    contact: "+1 202 555 0142",
+  });
+  assert.deepEqual(listed.get(sha("page-2")), { uid: "page-author-2" });
   assert.equal(
     new Set([...head.items, ...tail.items].map((i) => i.id)).size,
     32,
