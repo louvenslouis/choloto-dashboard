@@ -1,14 +1,7 @@
-import { adminCallableUrl, auth, db } from "./firebase";
+import { auth, db } from "./firebase";
 import { CommunityModerationStore } from "./communityStore";
 
 const store = new CommunityModerationStore(db);
-export function communityMediaUrl(id: string) {
-  const url = new URL(
-    adminCallableUrl("communityMedia", "northamerica-northeast1"),
-  );
-  url.searchParams.set("id", id);
-  return url.href;
-}
 
 async function serverNow() {
   const user = auth.currentUser;

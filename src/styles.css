@@ -1590,6 +1590,18 @@ main {
 .overview-header .actions {
   flex-wrap: nowrap;
 }
+.community-control .check {
+  margin: 0;
+  min-height: 44px;
+  font-weight: 600;
+}
+.community-control input:disabled {
+  cursor: wait;
+  opacity: 0.6;
+}
+.overview-header .community-control {
+  margin-left: auto;
+}
 .overview-shortcuts {
   gap: 8px;
   padding-right: 16px;
@@ -1640,13 +1652,47 @@ main {
   border-radius: 50%;
   padding: 2px;
 }
-@container (max-width: 930px) {
+@container (max-width: 1080px) {
   .overview-shortcuts a:not(:first-child) {
     width: 40px;
     padding: 0;
   }
   .overview-shortcuts a:not(:first-child) span {
     display: none;
+  }
+}
+@container (max-width: 740px) {
+  .overview-shortcuts a:first-child {
+    width: 40px;
+    padding: 0;
+  }
+  .overview-shortcuts a:first-child span {
+    display: none;
+  }
+}
+@container (max-width: 460px) {
+  .overview-header {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0 6px;
+    padding-bottom: 8px;
+  }
+  .overview-header > div:first-child {
+    display: contents;
+  }
+  .overview-header .actions {
+    grid-row: 1;
+    grid-column: 2;
+    justify-content: end;
+  }
+  .overview-header h1 {
+    margin-bottom: 0;
+  }
+  .overview-header .community-control {
+    max-width: 132px;
+  }
+  .overview-header .community-control button {
+    white-space: normal;
   }
 }
 .task-tiles {

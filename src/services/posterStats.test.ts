@@ -124,7 +124,7 @@ it("counts guests and repeat clicks, excluding the author and deduplicating acro
       visit,
       cross,
       { ...visit, id: "anon", user_uid: null, visitor_hash: "guest" },
-      { ...visit, id: "mine", self: true },
+      { ...visit, id: "mine", visitor_hash: "owner-device", self: true },
     ],
     [],
     since,
@@ -261,10 +261,168 @@ it("keeps one referrer across multiple sends, publications, tickets and channels
     since,
   );
   expect(links).toHaveLength(5);
-  expect(total.sends).toBe(6);
+  expect(total.sends).toBe(5);
+  expect(total.rawSends).toBe(6);
   expect(channels.community.subscriptions).toBe(1);
-  expect(links.find((l) => l.id === "target-1")?.stats.sends).toBe(2);
+  expect(links.find((l) => l.id === "target-1")?.stats).toMatchObject({
+    sends: 1,
+    rawSends: 2,
+  });
   const members = posterAuthors(links, new Map());
   expect(members).toHaveLength(1);
   expect(members[0].stats.subscriptions).toBe(1);
+});
+
+it("resolves a legacy author before attributing a payment, even for an older link", () => {
+  const old = {
+    ...link,
+    created_at: date(-3),
+    author_uid: "member",
+    author_hash: "other-device",
+  };
+  const stats = posterStats(
+    [old],
+    [
+      visit,
+      {
+        ...visit,
+        id: "logged-out",
+        user_uid: null,
+        visitor_hash: "other-device",
+      },
+      {
+        ...visit,
+        id: "valid",
+        user_uid: "reader",
+        visitor_hash: "reader-device",
+      },
+    ],
+    [receipt],
+    since,
+  );
+  expect(stats.total).toMatchObject({
+    sends: 0,
+    rawSends: 0,
+    clicks: 1,
+    rawClicks: 1,
+    subscriptions: 0,
+  });
+  expect(posterAuthors(stats.links)[0]).toMatchObject({
+    uid: "member",
+    rank: 1,
+  });
+});
+
+it("deduplicates repeated sends and clicks, even across devices and sign-in", () => {
+  const shares = Array.from({ length: 50 }, (_, i) => ({
+    ...link,
+    id: "send-" + i,
+    share_id: "a",
+    publication_id: "bingo-1",
+  }));
+  const clicks = Array.from({ length: 20 }, (_, i) => ({
+    ...visit,
+    id: "open-" + i,
+    visitor_hash: i < 10 ? "mobile" : "laptop",
+    user_uid: i === 0 ? null : "member",
+  }));
+  const guest = {
+    ...visit,
+    id: "guest",
+    visitor_hash: "guest",
+    user_uid: null,
+  };
+  const result = posterStats(
+    [...shares, shares[0]],
+    [...clicks, clicks[0], guest, { ...guest, id: "again" }],
+    [receipt, receipt],
+    since,
+  );
+  const authors = posterAuthors(result.links, new Map());
+  for (const stats of [
+    result.total,
+    result.channels.bingo,
+    result.links[0].stats,
+    authors[0].stats,
+  ]) {
+    expect(stats).toMatchObject({
+      sends: 1,
+      rawSends: 50,
+      clicks: 2,
+      rawClicks: 22,
+      subscriptions: 1,
+    });
+    expect(stats.accounts.size).toBe(1);
+    expect(stats.visitors.size).toBe(3);
+  }
+});
+
+it("counts one click on a shared phone while preserving distinct account totals", () => {
+  const { total } = posterStats(
+    [link],
+    [visit, { ...visit, id: "second", user_uid: "other" }],
+    [],
+    since,
+  );
+  expect(total.clicks).toBe(1);
+  expect(total.rawClicks).toBe(2);
+  expect(total.accounts.size).toBe(2);
+});
+
+it("removes self-opens, guest repeats from a recognized device and self-payments", () => {
+  const own = { ...link, author_uid: "member" };
+  const marked = {
+    ...visit,
+    self: true,
+    id: "own",
+    visitor_hash: "spare",
+    user_uid: null,
+  };
+  const stats = posterStats(
+    [own],
+    [visit, marked, { ...marked, id: "other", self: false }],
+    [receipt],
+    since,
+  ).total;
+  expect(stats).toMatchObject({ clicks: 0, rawClicks: 0, subscriptions: 0 });
+  expect(stats.accounts.size).toBe(0);
+  expect(stats.visitors.size).toBe(0);
+});
+
+it("ranks paid subscriptions, renewals and distinct accounts without a volume tie-breaker", () => {
+  const people = ["spam", "real", "paid", "renew", "tie", "empty"];
+  const shares = people.map((id) => ({ ...link, id, author_uid: id }));
+  const openings = (owner: string, count: number, distinct: number) =>
+    Array.from({ length: count }, (_, i) => ({
+      ...visit,
+      id: owner + i,
+      share_id: owner,
+      visitor_hash: owner + i,
+      user_uid: distinct ? owner + (i % distinct) : null,
+    }));
+  const result = posterStats(
+    shares,
+    [
+      ...openings("spam", 20, 1),
+      ...openings("real", 4, 4),
+      ...openings("paid", 1, 1),
+      ...openings("renew", 1, 1),
+      ...openings("tie", 1, 1),
+      ...openings("empty", 50, 0),
+    ],
+    [
+      { ...receipt, user_uid: "paid0" },
+      { ...receipt, id: "r2", user_uid: "renew0", member_time_before: 2 },
+    ],
+    since,
+  );
+  const authors = posterAuthors(result.links, new Map());
+  expect(authors.map((a) => [a.uid, a.rank])).toEqual([
+    ["paid", 1],
+    ["renew", 2],
+    ["real", 3],
+    ["spam", 4],
+    ["tie", 4],
+    ["empty", null],
+  ]);
 });

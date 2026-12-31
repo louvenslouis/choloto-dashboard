@@ -1,4 +1,12 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import {
   ChevronDown,
   ChevronLeft,
@@ -49,6 +57,7 @@ const icons = {
   community: UsersRound,
 };
 const pageSize = 5;
+const RawCounts = createContext(false);
 
 function Revenue({ cents }: Pick<PosterMetrics, "cents">) {
   return cents.USD || cents.GDS ? (
@@ -68,17 +77,18 @@ function Figures({
   stats: PosterMetrics;
   children: ReactNode;
 }) {
+  const raw = useContext(RawCounts);
   return (
     <div className="poster-figures">
       <div className="poster-name">{children}</div>
       <dl>
         <div>
-          <dt>Partages lancés</dt>
-          <dd>{numberLabel(stats.sends)}</dd>
+          <dt>{raw ? "Partages lancés" : "Partages uniques"}</dt>
+          <dd>{numberLabel(raw ? stats.rawSends : stats.sends)}</dd>
         </div>
         <div>
-          <dt>Clics</dt>
-          <dd>{numberLabel(stats.clicks)}</dd>
+          <dt>{raw ? "Clics" : "Clics uniques"}</dt>
+          <dd>{numberLabel(raw ? stats.rawClicks : stats.clicks)}</dd>
         </div>
         <div>
           <dt>Visiteurs uniques</dt>
@@ -143,7 +153,7 @@ function LinkRow({ link }: { link: PosterLink }) {
   );
 }
 
-function AuthorRow({ author: { uid, stats } }: { author: PosterAuthor }) {
+function AuthorRow({ author: { uid, stats, rank } }: { author: PosterAuthor }) {
   const profile = useDocument(uid ? `user/${uid}` : null);
   const name = uid
     ? profile.data?.display_name || profile.data?.email || "Membre"
@@ -152,7 +162,10 @@ function AuthorRow({ author: { uid, stats } }: { author: PosterAuthor }) {
       : "Auteur inconnu";
   return (
     <Figures stats={stats}>
-      <strong>{name}</strong>
+      <strong>
+        {rank !== null && <span className="poster-rank">#{rank}</span>}
+        {name}
+      </strong>
       {uid && (
         <small title={uid}>
           {profile.data?.code_personnel || uid.slice(0, 10)}
@@ -200,23 +213,28 @@ function Pages<T>({
   );
 }
 
-function Authors({ links }: { links: PosterLink[] }) {
-  const key = JSON.stringify(
-    links
-      .filter((l) => l.author === undefined)
-      .map((l) => l.id)
-      .sort(),
-  );
+// Early visits did not carry the owner. Resolve those links before computing
+// totals so even historical self-clicks cannot receive payment credit.
+function useLegacyShares(links: Row[], visits: Row[]) {
+  const key = useMemo(() => {
+    const known = new Set(links.map((l) => l.share_id || l.id));
+    const missing = new Set<string>();
+    for (const v of visits) {
+      if (v.author_uid === undefined && v.share_id && !known.has(v.share_id))
+        missing.add(v.share_id);
+    }
+    return JSON.stringify([...missing].sort());
+  }, [links, visits]);
   const [legacy, setLegacy] = useState<{
     key: string;
-    owners: Map<string, string | null>;
+    rows: Row[];
     error?: string;
   }>();
   useEffect(() => {
     let active = true;
     async function load() {
       const ids: string[] = JSON.parse(key);
-      const owners = new Map<string, string | null>();
+      const rows: Row[] = [];
       for (let i = 0; active && i < ids.length; i += 30) {
         const docs = await getDocsFromServer(
           query(
@@ -224,25 +242,25 @@ function Authors({ links }: { links: PosterLink[] }) {
             where(documentId(), "in", ids.slice(i, i + 30)),
           ),
         );
-        for (const doc of docs.docs)
-          owners.set(doc.id, doc.data().author_uid ?? null);
+        for (const doc of docs.docs) rows.push({ ...doc.data(), id: doc.id });
       }
-      if (active) setLegacy({ key, owners });
+      if (active) setLegacy({ key, rows });
     }
     void load().catch(() => {
-      if (active)
-        setLegacy({ key, owners: new Map(), error: "Auteurs indisponibles." });
+      if (active) setLegacy({ key, rows: [], error: "Auteurs indisponibles." });
     });
     return () => {
       active = false;
     };
   }, [key]);
-  if (legacy?.key !== key) return <Status loading />;
-  if (legacy.error) return <Status error={legacy.error} />;
+  return legacy?.key === key ? legacy : null;
+}
+
+function Authors({ links }: { links: PosterLink[] }) {
   return (
     <Pages
       people
-      items={posterAuthors(links, legacy.owners)}
+      items={posterAuthors(links)}
       render={(a) => (
         <AuthorRow key={a.uid ? "member-" + a.uid : String(a.uid)} author={a} />
       )}
@@ -284,6 +302,7 @@ export default function PosterPanel({
   payments: { rows: Row[]; loading: boolean; error: string };
 }) {
   const [days, setDays] = useState(30);
+  const [raw, setRaw] = useState(false);
   const panel = useRef<HTMLElement>(null);
   const [visible, setVisible] = useState(false);
   useEffect(() => {
@@ -307,11 +326,19 @@ export default function PosterPanel({
     0,
     since,
   );
-  const loading = payments.loading || links.loading || visits.loading;
-  const error = payments.error || links.error || visits.error;
+  const legacy = useLegacyShares(links.rows, visits.rows);
+  const loading =
+    payments.loading || links.loading || visits.loading || !legacy;
+  const error = payments.error || links.error || visits.error || legacy?.error;
   const stats = useMemo(
-    () => posterStats(links.rows, visits.rows, payments.rows, since),
-    [links.rows, visits.rows, payments.rows, since],
+    () =>
+      posterStats(
+        links.rows.concat(legacy?.rows ?? []),
+        visits.rows,
+        payments.rows,
+        since,
+      ),
+    [links.rows, visits.rows, payments.rows, since, legacy],
   );
   return (
     <section
@@ -324,6 +351,15 @@ export default function PosterPanel({
           <Share2 size={18} />
           Partages
         </h2>
+        <label className="poster-raw">
+          <input
+            type="checkbox"
+            role="switch"
+            checked={raw}
+            onChange={(event) => setRaw(event.target.checked)}
+          />
+          Chiffres bruts
+        </label>
         <select
           value={days}
           aria-label="Période des partages"
@@ -342,7 +378,7 @@ export default function PosterPanel({
           error={error && "Suivi des partages indisponible."}
         />
       ) : (
-        <>
+        <RawCounts.Provider value={raw}>
           <div className="poster-summary">
             <Figures stats={stats.total}>Total</Figures>
             {sources.map((source) => (
@@ -354,7 +390,7 @@ export default function PosterPanel({
           {stats.links.length > 0 && (
             <LinkDetails key={days} links={stats.links} />
           )}
-        </>
+        </RawCounts.Provider>
       )}
     </section>
   );

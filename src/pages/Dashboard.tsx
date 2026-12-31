@@ -1,6 +1,7 @@
 import { predictionPeriods } from "../services/publications";
 import LineChart from "../components/TrendChart";
 import AudiencePanel from "../components/AudiencePanel";
+import CommunitySwitch from "../components/CommunitySwitch";
 import PosterPanel from "../components/PosterPanel";
 import { useBingoReactionHistory } from "../services/bingoReactionHistory";
 import { vipPeriodStart, vipHistory } from "../services/vipHistory";
@@ -266,6 +267,7 @@ export default function Dashboard() {
             {now.toLocaleDateString("fr-HT", { dateStyle: "full" })}
           </small>
         </div>
+        <CommunitySwitch />
         <div className="actions">
           <nav className="overview-shortcuts" aria-label="Actions rapides">
             {[

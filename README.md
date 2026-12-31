@@ -57,7 +57,11 @@ Le workflow GitHub Pages utilise Node et React, conserve son horaire de rafraîc
 - Le support accepte les messages, images JPEG et enregistrements audio WAV mono à 8 kHz de 30 secondes maximum. À l’ouverture du dashboard, le nettoyage supprime chaque conversation avec ses messages et pièces jointes après 60 jours d’inactivité si elle est « À répondre », ou après 15 jours si elle est répondue ou traitée. Les stories Communauté expirent après 24 heures et seules leurs statistiques anonymes sont conservées après le nettoyage.
 - Thème clair/sombre et mise en page mobile.
 
-La rubrique Communauté lit et modère directement dans Firestore. Les statuts et commentaires actifs contiennent l’UID Firebase de leur auteur, masqué dans le fil. Les suspensions et les signalements sont réservés aux accès prévus par les règles. Le nettoyage conserve les totaux sans texte ni UID. Pour activer cette version, publier d’abord les règles Firestore du dépôt de l’application, puis les clients. Aucun déploiement de Cloud Functions n’est requis pour Communauté.
+La rubrique Communauté lit et modère directement dans Firestore. Les statuts et commentaires actifs contiennent l’UID Firebase de leur auteur, masqué dans le fil. Le nettoyage conserve les totaux sans texte ni UID.
+
+Trois comptes distincts signalant le même statut déclenchent une suspension de 24 h. Les signalements déjà classés, ceux de l’auteur, des invités ou des anciennes versions Firestore sans preuve de compte membre restent hors du calcul. Une suspension masque les statuts de l’auteur aux autres lecteurs et bloque la publication et la modification de statuts ainsi que les commentaires dans Communauté et Bingo. L’auteur peut supprimer ses statuts. Les modérateurs peuvent toujours les examiner. Lever la suspension réaffiche les statuts encore actifs sans prolonger leur durée de vie.
+
+Pour l’activation, attendre que l’index de groupe de collections `body.uid` soit prêt. Depuis `choloto app/firebase`, les cibles concernées sont les règles Firestore, `communityMedia`, `syncCommunityVisibility`, `onCommunityReportCreated` et, pour le service historique, `communityStories`. La version du dashboard qui authentifie l’accès aux médias masqués et la mise à jour Flutter complètent cette évolution.
 
 ## Utilisateurs de l’application
 

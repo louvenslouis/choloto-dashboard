@@ -125,6 +125,25 @@ try {
   assert.equal(voice.media, "voice");
   assert.equal(voice.text, "");
   assert.deepEqual(voice.author, author);
+  assert.equal(voice.restrictedMedia, false);
+  // Suspension hides the story from the public feed. Moderators still need
+  // its content, reports and comments until its original expiry.
+  const original = (await getDocFromServer(target(id))).data();
+  await setDoc(target(id), {
+    ...original,
+    removed: null,
+    suspendedUntil: Timestamp.fromMillis(now + day),
+  });
+  await store.purge(Date.now(), () => true);
+  const hidden = (
+    await store.list("posts", { reported: true }, Date.now())
+  ).items.find((x) => x.id === id);
+  assert.deepEqual(hidden, { ...voice, restrictedMedia: true });
+  assert.equal(
+    (await store.list("comments", { id }, Date.now())).items.length,
+    1,
+  );
+  await setDoc(target(id), original);
   assert.equal(item.authorRef, actor.slice(0, 8));
   assert.equal(item.reportCount, 1);
   assert.equal(item.commentCount, 1);

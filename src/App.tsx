@@ -35,6 +35,7 @@ import {
 } from "lucide-react";
 import { auth, isAdministrator, login, logout } from "./services/firebase";
 import PushSettings from "./components/PushSettings";
+import { CommunitySwitchLayout } from "./components/CommunitySwitch";
 import VipBadgeSettings from "./components/VipBadgeSettings";
 import LandingPopupSettings from "./components/LandingPopupSettings";
 import { LuckyCross } from "./components/LuckyCross";
@@ -316,7 +317,10 @@ function Shell({ user }: { user: User }) {
           {action.feedback}
           <Suspense fallback={<Status loading />}>
             <Routes>
-              <Route path="/dashboard" element={<Dashboard />} />
+              <Route element={<CommunitySwitchLayout />}>
+                <Route path="/dashboard" element={<Dashboard />} />
+                <Route path="/moderation" element={<Moderation />} />
+              </Route>
               <Route path="/tirages" element={<Draws />} />
               {[
                 "/publications",
@@ -334,7 +338,6 @@ function Shell({ user }: { user: User }) {
               {memberPaths.map((path) => (
                 <Route key={path} path={path} element={<Members />} />
               ))}
-              <Route path="/moderation" element={<Moderation />} />
               <Route path="/support-inbox" element={<Support />} />
               <Route
                 path="/settings"

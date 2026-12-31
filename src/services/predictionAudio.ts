@@ -130,6 +130,7 @@ export async function saveWithVoice(
   predictionId: string | undefined,
   fields: Record<string, unknown>,
   voice: Voice | null,
+  expectedVoiceId?: string | null,
 ) {
   const parent = predictionId
     ? doc(db, "prediction", predictionId)
@@ -149,6 +150,13 @@ export async function saveWithVoice(
   try {
     previous = await runTransaction(db, async (tx) => {
       const current = predictionId ? (await tx.get(parent)).data() : undefined;
+      if (
+        predictionId &&
+        expectedVoiceId !== undefined &&
+        (current?.vip_audio?.id ?? null) !== expectedVoiceId
+      ) {
+        throw new Error("Le vocal a changé. Rouvrez la publication.");
+      }
       // Keep the timestamp on edits. Creation triggers the existing notification.
       if (predictionId) {
         tx.update(parent, { ...fields, vip_audio: info ?? deleteField() });

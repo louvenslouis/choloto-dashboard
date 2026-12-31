@@ -1,6 +1,4 @@
 // UI fixture only. The Firebase emulator suite exercises the actual Firestore store.
-export const communityMediaUrl = (id: string) =>
-  "/fixture/community-media?id=" + id;
 export async function moderate(
   action: string,
   fields: Record<string, unknown> = {},

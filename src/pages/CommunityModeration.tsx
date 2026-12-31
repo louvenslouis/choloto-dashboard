@@ -1,8 +1,10 @@
 import "./communityModeration.css";
+import CommunitySwitch from "../components/CommunitySwitch";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Flag,
   MessageSquare,
+  Play,
   RefreshCw,
   ShieldBan,
   Trash2,
@@ -16,7 +18,11 @@ import {
   Submit,
   useAction,
 } from "../components/ui";
-import { communityMediaUrl, moderate } from "../services/communityModeration";
+import { moderate } from "../services/communityModeration";
+import {
+  communityMediaUrl,
+  loadModerationMedia,
+} from "../services/communityMedia";
 import type { CommunityAuthor } from "../services/communityStore";
 
 type View = "reported" | "all" | "suspensions";
@@ -24,6 +30,7 @@ type Content = {
   id: string;
   text: string;
   media?: "image" | "voice";
+  restrictedMedia?: boolean;
   createdAt: number;
   expiresAt?: number;
   author?: CommunityAuthor;
@@ -190,32 +197,122 @@ function AuthorIdentity({ item }: { item: Content | Suspension }) {
   );
 }
 
+function PublicationMedia({
+  id,
+  media,
+  restricted,
+}: {
+  id: string;
+  media: "image" | "voice";
+  restricted?: boolean;
+}) {
+  const [mode, setMode] = useState<"public" | "idle" | "private" | "failed">(
+    !restricted ? "public" : media === "voice" ? "idle" : "private",
+  );
+  const [blobUrl, setBlobUrl] = useState<string>();
+  const image = useRef<HTMLImageElement>(null);
+  const playRequested = useRef(false);
+
+  useEffect(() => {
+    if (mode !== "private") return;
+    const controller = new AbortController();
+    let url: string | undefined;
+    let observer: IntersectionObserver | undefined;
+    async function load() {
+      try {
+        const blob = await loadModerationMedia(id, media, controller.signal);
+        if (controller.signal.aborted) return;
+        url = URL.createObjectURL(blob);
+        setBlobUrl(url);
+      } catch {
+        if (!controller.signal.aborted) setMode("failed");
+      }
+    }
+    // Native lazy loading cannot defer the authenticated fetch itself.
+    if (image.current && typeof IntersectionObserver !== "undefined") {
+      observer = new IntersectionObserver(
+        (entries) => {
+          if (!entries.some((entry) => entry.isIntersecting)) return;
+          observer?.disconnect();
+          void load();
+        },
+        { rootMargin: "200px" },
+      );
+      observer.observe(image.current);
+    } else {
+      void load();
+    }
+    return () => {
+      observer?.disconnect();
+      controller.abort();
+      if (url) URL.revokeObjectURL(url);
+    };
+  }, [id, media, mode]);
+
+  function onError() {
+    // A public story may have been suspended since the list was opened.
+    setBlobUrl(undefined);
+    if (mode !== "public") setMode("failed");
+    else if (media === "voice" && !playRequested.current) setMode("idle");
+    else setMode("private");
+  }
+
+  const src = mode === "public" ? communityMediaUrl(id) : blobUrl;
+  if (mode === "failed")
+    return (
+      <button type="button" onClick={() => setMode("private")}>
+        <RefreshCw size={15} /> Réessayer
+      </button>
+    );
+  if (media === "image")
+    return (
+      <img
+        ref={image}
+        className="community-media"
+        src={src}
+        loading="lazy"
+        alt="Photo de la publication"
+        onError={onError}
+      />
+    );
+  if (!src)
+    return (
+      <button
+        type="button"
+        aria-label="Note vocale"
+        disabled={mode === "private"}
+        onClick={() => setMode("private")}
+      >
+        <Play size={18} />
+      </button>
+    );
+  return (
+    <audio
+      className="community-media"
+      controls
+      preload="none"
+      autoPlay={!!blobUrl}
+      aria-label="Note vocale"
+      src={src}
+      onPlay={() => {
+        playRequested.current = true;
+      }}
+      onError={onError}
+    />
+  );
+}
+
 function PublicationContent({ item }: { item: Content }) {
-  const [failed, setFailed] = useState(false);
   return (
     <>
-      {failed ? (
-        <button type="button" onClick={() => setFailed(false)}>
-          <RefreshCw size={15} /> Réessayer
-        </button>
-      ) : item.media === "image" ? (
-        <img
-          className="community-media"
-          src={communityMediaUrl(item.id)}
-          loading="lazy"
-          alt="Photo de la publication"
-          onError={() => setFailed(true)}
+      {item.media && (
+        <PublicationMedia
+          key={item.id}
+          id={item.id}
+          media={item.media}
+          restricted={item.restrictedMedia}
         />
-      ) : item.media === "voice" ? (
-        <audio
-          className="community-media"
-          controls
-          preload="none"
-          aria-label="Note vocale"
-          src={communityMediaUrl(item.id)}
-          onError={() => setFailed(true)}
-        />
-      ) : null}
+      )}
       {item.text && <p>{item.text}</p>}
     </>
   );
@@ -445,17 +542,20 @@ export default function CommunityModeration() {
   const [revision, refresh] = useState(0);
   return (
     <div className="moderation-page">
-      <div className="tabs">
-        {(Object.keys(labels) as View[]).map((key) => (
-          <button
-            key={key}
-            aria-pressed={view === key}
-            className={view === key ? "active" : ""}
-            onClick={() => setView(key)}
-          >
-            {labels[key]}
-          </button>
-        ))}
+      <div className="moderation-toolbar">
+        <div className="tabs">
+          {(Object.keys(labels) as View[]).map((key) => (
+            <button
+              key={key}
+              aria-pressed={view === key}
+              className={view === key ? "active" : ""}
+              onClick={() => setView(key)}
+            >
+              {labels[key]}
+            </button>
+          ))}
+        </div>
+        <CommunitySwitch />
       </div>
       {view === "suspensions" ? (
         <Suspensions key={revision} decide={setDecision} />

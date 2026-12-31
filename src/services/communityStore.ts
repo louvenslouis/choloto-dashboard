@@ -216,6 +216,9 @@ export class CommunityModerationStore {
               ? ""
               : body.get("text"),
           media: body.get("media"),
+          // A suspended author's post is still available for moderation.
+          // Its root is marked null until the suspension is lifted.
+          restrictedMedia: item.get("removed") === null,
           createdAt: item.get("createdAt").toMillis(),
           expiresAt: item.get("createdAt").toMillis() + day,
           ...authorFields(body.get("uid")),

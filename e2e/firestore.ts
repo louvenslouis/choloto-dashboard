@@ -136,6 +136,15 @@ if (new URLSearchParams(location.search).has("poster-fixture")) {
     visitor_hash: "browser-" + (i % 17),
     ...(i < 6 ? { user_uid: "reader-" + i, bound_at: ago(1) } : {}),
   }));
+  rows.posterVisits.push(
+    { ...rows.posterVisits[0], id: "repeat-visit" },
+    {
+      ...rows.posterVisits[0],
+      id: "owner",
+      visitor_hash: "owner",
+      user_uid: "member-1",
+    },
+  );
   rows.payment_transactions.push(
     ...[0, 1, 2].map((i) => ({
       id: "receipt-" + i,
@@ -307,6 +316,8 @@ const snapshot = (path: string) => ({
 });
 const badgeConfigPath = "vip_badges/config";
 const badgeStorageKey = "e2e.vipBadgeConfig";
+const communityPath = "communitySettings/config";
+const communityListeners = new Set<() => void>();
 function documentSnapshot(path: string) {
   const segments = path.split("/");
   const id = segments.pop();
@@ -314,7 +325,9 @@ function documentSnapshot(path: string) {
   const row =
     path === badgeConfigPath
       ? JSON.parse(sessionStorage.getItem(badgeStorageKey) || "null")
-      : rows[name]?.find((r) => r.id === id);
+      : path === communityPath
+        ? JSON.parse(sessionStorage.getItem(communityPath) || "null")
+        : rows[name]?.find((r) => r.id === id);
   return {
     id,
     exists: () => !!row,
@@ -340,6 +353,12 @@ export const onSnapshot = (
 ) => {
   const callback =
     typeof optionsOrCallback === "function" ? optionsOrCallback : next!;
+  if (ref.path === communityPath) {
+    const emit = () => callback(documentSnapshot(ref.path));
+    communityListeners.add(emit);
+    emit();
+    return () => communityListeners.delete(emit);
+  }
   queueMicrotask(() => {
     if (ref.path.split("/").length % 2 === 0) {
       callback(documentSnapshot(ref.path));
@@ -415,6 +434,11 @@ export const addDoc = async () => {
   throw new Error("Écriture désactivée dans les tests navigateur.");
 };
 export const updateDoc = addDoc;
+export const setDoc = async (ref: { path: string }, data: unknown) => {
+  if (ref.path !== communityPath) return addDoc();
+  sessionStorage.setItem(communityPath, JSON.stringify(data));
+  communityListeners.forEach((emit) => emit());
+};
 export const deleteDoc = addDoc;
 export const runTransaction = async (
   _db: unknown,

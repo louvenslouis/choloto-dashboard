@@ -20,7 +20,8 @@
 .prediction-voice legend svg {
   color: #c9a427;
 }
-.prediction-voice audio {
+.prediction-voice audio,
+.history-voice-editor audio {
   display: block;
   width: 100%;
   margin: 14px 0;
@@ -32,13 +33,76 @@
   min-height: 44px;
 }
 .voice-markers button {
+  min-height: 44px;
   font-size: 13px;
   padding: 6px 9px;
 }
 .voice-markers > div {
+  flex-wrap: nowrap;
   gap: 2px;
 }
-.voice-markers button[aria-pressed="true"] {
-  background: var(--primary);
-  color: white;
+.voice-markers button[aria-pressed="true"],
+.history-voice-button {
+  background: var(--selection-fill);
+  color: var(--selection-mark);
+  border-color: transparent;
+}
+.voice-marker-time {
+  font-variant-numeric: tabular-nums;
+  min-width: 52px;
+}
+.prediction-history-card .history-status {
+  flex-wrap: wrap;
+}
+.history-voice-button {
+  min-height: 40px;
+  padding: 6px 10px;
+  font-variant-numeric: tabular-nums;
+}
+.history-voice-button:hover,
+.voice-markers button[aria-pressed="true"]:hover {
+  border-color: var(--focus-border);
+}
+dialog:has(> .history-voice-editor) {
+  max-width: 600px;
+}
+.history-voice-editor .voice-markers {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 234px), 1fr));
+  gap: 10px;
+}
+.history-voice-editor .voice-markers > div {
+  gap: 4px;
+}
+.history-voice-editor .voice-markers button:first-child {
+  flex: 1;
+  justify-content: flex-start;
+  padding-inline: 12px;
+}
+.history-voice-editor .voice-markers button[aria-pressed="false"] svg {
+  color: var(--muted);
+}
+.history-voice-editor .voice-markers button:last-child:not(:first-child) {
+  width: 44px;
+}
+.history-voice-editor .form-actions button {
+  min-height: 44px;
+}
+@media (max-height: 680px) {
+  dialog:has(> .history-voice-editor) {
+    max-height: calc(100dvh - 16px);
+    padding: 12px;
+  }
+  dialog:has(> .history-voice-editor) .modal-head {
+    margin-bottom: 8px;
+  }
+  .history-voice-editor audio {
+    margin: 0 0 10px;
+  }
+  .history-voice-editor .voice-markers {
+    gap: 6px;
+  }
+  .history-voice-editor .form-actions {
+    margin-top: 12px;
+  }
 }

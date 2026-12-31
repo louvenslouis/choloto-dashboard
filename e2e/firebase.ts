@@ -16,4 +16,6 @@ export const logout = async () => {};
 export const adminCallableUrl = (name: string, region: string) =>
   name === "getDashboardAudience"
     ? "/fixture/audience"
-    : `https://${region}-choloto-6aa5b.cloudfunctions.net/${name}`;
+    : name === "communityMedia"
+      ? "/fixture/community-media"
+      : `https://${region}-choloto-6aa5b.cloudfunctions.net/${name}`;

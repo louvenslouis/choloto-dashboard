@@ -147,3 +147,34 @@ it("keeps the old file if upload or Firestore commit fails", async () => {
 it("rejects an empty file before decoding", async () => {
   await expect(encodeVoice(new Blob([]))).rejects.toThrow("vide");
 });
+
+it("updates only the audio revision when saving new markers on a published prediction", async () => {
+  const edited = { ...voice, cues: { favori: 0, extra: 83000 } };
+  await saveWithVoice("old", {}, edited, info.id);
+  const revision = backend.update.mock.calls[0][1].vip_audio;
+  expect(revision.id).not.toBe(info.id);
+  expect(backend.update).toHaveBeenCalledExactlyOnceWith(
+    { path: "prediction/old", id: "old" },
+    { vip_audio: revision },
+  );
+  expect(backend.set.mock.calls[0][1].cues).toEqual(edited.cues);
+  expect(backend.upload.mock.calls[0][1]).toBe(voice.bytes);
+  expect(backend.commit).toHaveBeenCalledBefore(backend.remove);
+  expect(backend.remove).toHaveBeenCalledExactlyOnceWith(oldFile);
+});
+
+it("refuses stale markers if the recording was replaced or removed during editing", async () => {
+  for (const current of [{ vip_audio: { id: "newer" } }, {}, undefined]) {
+    backend.get.mockResolvedValueOnce({ data: () => current });
+    await expect(saveWithVoice("old", {}, voice, info.id)).rejects.toThrow(
+      "Le vocal a changé",
+    );
+    expect(backend.remove).toHaveBeenLastCalledWith(
+      backend.upload.mock.lastCall![0],
+    );
+  }
+  expect(backend.commit).not.toHaveBeenCalled();
+  expect(backend.update).not.toHaveBeenCalled();
+  expect(backend.set).not.toHaveBeenCalled();
+  expect(backend.remove).not.toHaveBeenCalledWith(oldFile);
+});

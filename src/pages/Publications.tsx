@@ -9,6 +9,8 @@ import {
   updateDoc,
 } from "firebase/firestore";
 import {
+  AudioLines,
+  ChevronRight,
   History,
   Plus,
   Trash2,
@@ -35,7 +37,10 @@ import BingoActivity from "./BingoActivity";
 import BingoSuggestions from "./BingoSuggestions";
 import BingoForm from "./BingoForm";
 import type { BingoItem } from "../services/bingoSuggestions";
-import PredictionVoice, { voiceTime } from "./PredictionVoice";
+import PredictionVoice, {
+  HistoryVoiceDialog,
+  voiceTime,
+} from "./PredictionVoice";
 import {
   deleteWithVoice,
   saveWithVoice,
@@ -255,7 +260,12 @@ function PredictionForm({ row, done }: { row?: Row; done?: () => void }) {
               ),
             };
             if (voice !== undefined) {
-              await saveWithVoice(row?.id, payload, voice);
+              await saveWithVoice(
+                row?.id,
+                payload,
+                voice,
+                row?.vip_audio?.id ?? null,
+              );
               if (!row) setVoice(undefined);
             } else if (row)
               await updateDoc(doc(db, "prediction", row.id), payload);
@@ -387,6 +397,7 @@ function PredictionForm({ row, done }: { row?: Row; done?: () => void }) {
 export function PublicationHistory({ kind }: { kind: string }) {
   const [count, setCount] = useState(50),
     [edit, setEdit] = useState<Row | null>(null),
+    [voiceEdit, setVoiceEdit] = useState<Row | null>(null),
     [comments, setComments] = useState<Row | null>(null);
   const state = useCollection(kind, "date", count),
     action = useAction();
@@ -431,9 +442,17 @@ export function PublicationHistory({ kind }: { kind: string }) {
                 <span className="badge">{row.periode}</span>
                 <span className="badge green">{row.pourcentage} %</span>
                 {row.vip_audio && (
-                  <span className="badge">
+                  <button
+                    type="button"
+                    className="history-voice-button"
+                    aria-haspopup="dialog"
+                    title="Écouter et modifier les repères"
+                    onClick={() => setVoiceEdit(row)}
+                  >
+                    <AudioLines size={17} />
                     Audio · {voiceTime(row.vip_audio.duration_ms)}
-                  </span>
+                    <ChevronRight size={15} />
+                  </button>
                 )}
               </div>
             )}
@@ -510,6 +529,13 @@ export function PublicationHistory({ kind }: { kind: string }) {
       </div>
       {state.rows.length === count && (
         <button onClick={() => setCount(count + 50)}>Charger plus</button>
+      )}
+      {voiceEdit && (
+        <HistoryVoiceDialog
+          predictionId={voiceEdit.id}
+          info={voiceEdit.vip_audio}
+          onClose={() => setVoiceEdit(null)}
+        />
       )}
       {edit && (
         <Modal title="Modifier la publication" onClose={() => setEdit(null)}>

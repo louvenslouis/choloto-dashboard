@@ -1,14 +1,16 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import { AudioLines, Mic, Square, Upload, X, Timer, Play } from "lucide-react";
 import {
   encodeVoice,
   loadVoice,
   maxSeconds,
+  saveWithVoice,
   sections,
   type AudioInfo,
   type Section,
   type Voice,
 } from "../services/predictionAudio";
+import { Form, Modal, Status, Submit, useAction } from "../components/ui";
 import "./predictionVoice.css";
 
 type Props = {
@@ -44,20 +46,6 @@ export default function PredictionVoice({
   const [saved, setSaved] = useState<Voice>();
   const voice = value === undefined ? saved : value;
   const info = value === undefined ? initial : value?.info;
-  const [url, setUrl] = useState("");
-  const bytes = voice?.bytes;
-
-  useEffect(() => {
-    if (!bytes) {
-      setUrl("");
-      return;
-    }
-    const src = URL.createObjectURL(
-      new Blob([new Uint8Array(bytes)], { type: "audio/mpeg" }),
-    );
-    setUrl(src);
-    return () => URL.revokeObjectURL(src);
-  }, [bytes]);
 
   useEffect(() => {
     mounted.current = true;
@@ -159,33 +147,6 @@ export default function PredictionVoice({
     }
   }
 
-  function mark(key: Section, clear = false) {
-    if (!voice || !player.current) return;
-    const cues = { ...voice.cues };
-    if (clear) delete cues[key];
-    else {
-      const at = Math.min(
-        voice.info.duration_ms - 1,
-        Math.round(player.current.currentTime * 1000),
-      );
-      if (
-        Object.entries(cues).some(
-          ([section, ms]) => section !== key && ms === at,
-        )
-      ) {
-        setError("Un repère existe déjà à cet instant.");
-        return;
-      }
-      cues[key] = at;
-    }
-    setError("");
-    onChange({
-      ...voice,
-      info: { ...voice.info, id: crypto.randomUUID() },
-      cues,
-    });
-  }
-
   const locked = disabled || busy;
   return (
     <fieldset className="prediction-voice">
@@ -260,46 +221,17 @@ export default function PredictionVoice({
           </>
         )}
       </div>
-      {voice && url && !started && (
-        <>
-          <audio
-            ref={player}
-            controls
-            src={url}
-            preload="metadata"
-            aria-label="Audio VIP"
-          />
-          <div className="voice-markers">
-            {(Object.keys(sections) as Section[]).map((key) => {
-              const at = voice.cues[key];
-              return (
-                <div key={key}>
-                  <button
-                    type="button"
-                    disabled={locked}
-                    aria-pressed={at !== undefined}
-                    title={"Marquer le début de " + sections[key]}
-                    onClick={() => mark(key)}
-                  >
-                    <Timer size={14} />
-                    {sections[key]}
-                    {at !== undefined && " · " + voiceTime(at)}
-                  </button>
-                  {at !== undefined && (
-                    <button
-                      type="button"
-                      disabled={locked}
-                      onClick={() => mark(key, true)}
-                      aria-label={"Effacer le repère " + sections[key]}
-                    >
-                      <X size={14} />
-                    </button>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        </>
+      {voice && !started && (
+        <VoiceEditor
+          key={voice.info.id}
+          voice={voice}
+          player={player}
+          disabled={locked}
+          onChange={(next) => {
+            setError("");
+            onChange(saved && unchanged(saved, next) ? undefined : next);
+          }}
+        />
       )}
       {error && (
         <p className="error" role="alert">
@@ -307,5 +239,191 @@ export default function PredictionVoice({
         </p>
       )}
     </fieldset>
+  );
+}
+
+const sectionKeys = Object.keys(sections) as Section[];
+
+function unchanged(original: Voice, next: Voice) {
+  return (
+    original.bytes === next.bytes &&
+    sectionKeys.every((key) => original.cues[key] === next.cues[key])
+  );
+}
+
+function VoiceEditor({
+  voice,
+  player,
+  disabled,
+  onChange,
+}: {
+  voice: Voice;
+  player: RefObject<HTMLAudioElement | null>;
+  disabled: boolean;
+  onChange: (next: Voice) => void;
+}) {
+  const [error, setError] = useState("");
+  const { bytes } = voice;
+  useEffect(() => {
+    const audio = player.current!;
+    const url = URL.createObjectURL(
+      new Blob([new Uint8Array(bytes)], { type: "audio/mpeg" }),
+    );
+    audio.src = url;
+    return () => {
+      audio.pause();
+      audio.removeAttribute("src");
+      URL.revokeObjectURL(url);
+    };
+  }, [bytes, player]);
+
+  function mark(key: Section, clear = false) {
+    if (!player.current) return;
+    const cues = { ...voice.cues };
+    if (clear) delete cues[key];
+    else {
+      const at = Math.min(
+        voice.info.duration_ms - 1,
+        Math.round(player.current.currentTime * 1000),
+      );
+      if (
+        Object.entries(cues).some(
+          ([section, ms]) => section !== key && ms === at,
+        )
+      ) {
+        setError("Un repère existe déjà à cet instant.");
+        return;
+      }
+      cues[key] = at;
+    }
+    setError("");
+    onChange({ ...voice, cues });
+  }
+
+  return (
+    <>
+      <audio ref={player} controls preload="metadata" aria-label="Audio VIP" />
+      <div className="voice-markers">
+        {sectionKeys.map((key) => {
+          const at = voice.cues[key];
+          const label = sections[key];
+          return (
+            <div key={key}>
+              <button
+                type="button"
+                disabled={disabled}
+                aria-pressed={at !== undefined}
+                title={"Marquer le début de " + label}
+                onClick={() => mark(key)}
+              >
+                <Timer size={16} />
+                {label}
+              </button>
+              {at !== undefined && (
+                <>
+                  <button
+                    type="button"
+                    className="voice-marker-time"
+                    disabled={disabled}
+                    aria-label={`Aller au repère ${label} à ${voiceTime(at)}`}
+                    title={"Aller au repère " + label}
+                    onClick={() => {
+                      if (player.current)
+                        player.current.currentTime = at / 1000;
+                    }}
+                  >
+                    {voiceTime(at)}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={disabled}
+                    onClick={() => mark(key, true)}
+                    aria-label={"Effacer le repère " + label}
+                  >
+                    <X size={16} />
+                  </button>
+                </>
+              )}
+            </div>
+          );
+        })}
+      </div>
+      {error && (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      )}
+    </>
+  );
+}
+
+export function HistoryVoiceDialog({
+  predictionId,
+  info,
+  onClose,
+}: {
+  predictionId: string;
+  info: AudioInfo;
+  onClose: () => void;
+}) {
+  const player = useRef<HTMLAudioElement>(null);
+  const [original, setOriginal] = useState<Voice>();
+  const [draft, setDraft] = useState<Voice>();
+  const action = useAction();
+  const changed = original && draft && !unchanged(original, draft);
+
+  function load() {
+    void action.run(async () => {
+      setOriginal(await loadVoice(predictionId, info));
+    }, "");
+  }
+
+  useEffect(load, [predictionId, info]);
+
+  function save() {
+    if (!draft || !changed) return;
+    player.current?.pause();
+    void action.run(async () => {
+      // The existing prediction may have changed while the recording was open.
+      await saveWithVoice(predictionId, {}, draft, info.id);
+      onClose();
+    }, "");
+  }
+
+  return (
+    <Modal
+      title="Repères audio"
+      onClose={onClose}
+      dismissible={!original || !action.busy}
+    >
+      <div className="history-voice-editor">
+        {original ? (
+          <Form onSubmit={save}>
+            <VoiceEditor
+              voice={draft ?? original}
+              player={player}
+              disabled={action.busy}
+              onChange={setDraft}
+            />
+            {action.feedback}
+            <div className="form-actions">
+              <button type="button" disabled={action.busy} onClick={onClose}>
+                Annuler
+              </button>
+              <Submit busy={action.busy} disabled={!changed} />
+            </div>
+          </Form>
+        ) : action.error ? (
+          <>
+            {action.feedback}
+            <button type="button" onClick={load}>
+              Réessayer
+            </button>
+          </>
+        ) : (
+          <Status loading />
+        )}
+      </div>
+    </Modal>
   );
 }

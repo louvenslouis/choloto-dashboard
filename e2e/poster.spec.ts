@@ -19,6 +19,7 @@ for (const width of [320, 390, 820, 1280, 1440]) {
         .click();
     }
     const total = panel.locator(".poster-summary .poster-figures").first();
+    await expect(total.locator("dd").first()).toHaveText("8");
     await expect(total.locator("dd").nth(1)).toHaveText("21");
     await expect(total.locator("dd").nth(2)).toHaveText("17");
     await expect(total.locator("dd").nth(3)).toHaveText("6");
@@ -34,11 +35,19 @@ for (const width of [320, 390, 820, 1280, 1440]) {
     await expect(authors).toHaveCount(3);
     await expect(authors.nth(0)).toContainText("Membre Test");
     await expect(authors.nth(0)).toContainText("CH-0001");
-    await expect(authors.nth(0).locator("dd").nth(0)).toHaveText("4");
+    await expect(authors.nth(0).locator("dd").nth(0)).toHaveText("3");
+    await expect(authors.locator(".poster-rank")).toHaveText(["#1", "#2"]);
     await expect(authors.nth(0).locator("dd").nth(4)).toHaveText("2");
     await expect(authors.nth(1)).toContainText("Alex Joseph");
     await expect(authors.nth(1).locator("dd").nth(5)).toHaveText("1");
     await expect(authors.nth(2)).toContainText("Invités");
+    const raw = panel.getByRole("switch", { name: "Chiffres bruts" });
+    await raw.click();
+    await expect(total.locator("dd").first()).toHaveText("9");
+    await expect(total.locator("dd").nth(1)).toHaveText("22");
+    await expect(authors.nth(0).locator("dd").nth(0)).toHaveText("4");
+    await expect(authors.locator(".poster-rank")).toHaveText(["#1", "#2"]);
+    await raw.click();
     await expect(panel.getByText("Tirages", { exact: true })).toBeVisible();
     await expect(panel.getByText("Communauté", { exact: true })).toBeVisible();
     await page.setViewportSize({ width, height: width < 540 ? 2600 : 1550 });
@@ -63,8 +72,8 @@ for (const width of [320, 390, 820, 1280, 1440]) {
     await panel.getByRole("button", { name: "Liens suivants" }).click();
     await expect(panel.getByText("af342107")).toBeVisible();
     await panel.getByRole("combobox").selectOption("7");
-    await expect(total.locator("dd").first()).toHaveText("8");
+    await expect(total.locator("dd").first()).toHaveText("7");
     await panel.getByRole("combobox").selectOption("90");
-    await expect(total.locator("dd").first()).toHaveText("9");
+    await expect(total.locator("dd").first()).toHaveText("8");
   });
 }

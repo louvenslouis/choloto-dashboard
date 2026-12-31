@@ -350,3 +350,132 @@ test("photos et notes vocales avec ou sans légende", async ({ page }) => {
     page.getByRole("dialog").getByLabel("Note vocale"),
   ).toBeVisible();
 });
+
+// A second of silent 8 kHz PCM, matching the Community voice endpoint.
+function silentVoice() {
+  const wav = Buffer.alloc(16044);
+  wav.write("RIFF");
+  wav.writeUInt32LE(wav.length - 8, 4);
+  wav.write("WAVEfmt ", 8);
+  wav.writeUInt32LE(16, 16);
+  wav.writeUInt16LE(1, 20);
+  wav.writeUInt16LE(1, 22);
+  wav.writeUInt32LE(8000, 24);
+  wav.writeUInt32LE(16000, 28);
+  wav.writeUInt16LE(2, 32);
+  wav.writeUInt16LE(16, 34);
+  wav.write("data", 36);
+  wav.writeUInt32LE(wav.length - 44, 40);
+  return wav;
+}
+
+for (const restrictedMedia of [true, false]) {
+  test(`médias privés après suspension ${restrictedMedia ? "avant" : "après"} ouverture`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 320, height: 568 });
+    const photo = "a".repeat(64);
+    const voice = "b".repeat(64);
+    const jpeg = Buffer.from(
+      await page.evaluate(
+        () =>
+          document
+            .createElement("canvas")
+            .toDataURL("image/jpeg")
+            .split(",")[1],
+      ),
+      "base64",
+    );
+    const requests: string[] = [];
+    await page.route("**/fixture/community-media?*", (route) => {
+      const request = route.request();
+      const params = new URL(request.url()).searchParams;
+      const id = params.get("id");
+      expect([...params.keys()]).toEqual(["id"]);
+      expect([photo, voice]).toContain(id);
+      const media = id === photo ? "image" : "voice";
+      if (!request.headers().authorization) {
+        requests.push("public " + media);
+        return route.fulfill({ status: 404 });
+      }
+      expect(request.headers().authorization).toBe("Bearer fixture-token");
+      requests.push(media);
+      if (restrictedMedia && requests.length === 1)
+        return route.fulfill({ status: 503 });
+      return route.fulfill(
+        id === photo
+          ? { body: jpeg, contentType: "image/jpeg" }
+          : { body: silentVoice(), contentType: "audio/wav" },
+      );
+    });
+    await page.route("**/fixture/community-actions", (route) =>
+      route.fulfill({
+        json: {
+          result: {
+            items: [
+              { id: photo, media: "image" },
+              { id: voice, media: "voice" },
+            ].map((item) => ({
+              ...item,
+              restrictedMedia,
+              text: "",
+              createdAt: Date.now(),
+              commentCount: 0,
+              reportCount: 3,
+            })),
+            nextCursor: null,
+          },
+        },
+      }),
+    );
+    await page.goto("/moderation");
+    if (restrictedMedia)
+      await page.getByRole("button", { name: "Réessayer" }).click();
+    const image = page.getByAltText("Photo de la publication");
+    await expect(image).toHaveAttribute("src", /^blob:/);
+    await expect
+      .poll(() => image.evaluate((node: HTMLImageElement) => node.naturalWidth))
+      .toBeGreaterThan(0);
+    expect(requests).toEqual(
+      restrictedMedia ? ["image", "image"] : ["public image", "image"],
+    );
+    const player = page.getByLabel("Note vocale");
+    if (restrictedMedia) await player.click();
+    else
+      await player.evaluate((node: HTMLAudioElement) =>
+        node.play().catch(() => {}),
+      );
+    await expect(player).toHaveAttribute("src", /^blob:/);
+    await expect
+      .poll(() => player.evaluate((node: HTMLAudioElement) => node.currentTime))
+      .toBeGreaterThan(0);
+    expect(requests.slice(2)).toEqual(
+      restrictedMedia ? ["voice"] : ["public voice", "voice"],
+    );
+
+    const urls = await page
+      .locator('main [src^="blob:"]')
+      .evaluateAll((nodes) => nodes.map((node) => node.getAttribute("src")!));
+    expect(urls).toHaveLength(2);
+    await page
+      .getByRole("button", { name: "Suspensions", exact: true })
+      .click();
+    await expect(image).toHaveCount(0);
+    await expect
+      .poll(() =>
+        page.evaluate(
+          async (sources) =>
+            Promise.all(
+              sources.map((url) =>
+                fetch(url).then(
+                  () => true,
+                  () => false,
+                ),
+              ),
+            ),
+          urls,
+        ),
+      )
+      .toEqual([false, false]);
+  });
+}
