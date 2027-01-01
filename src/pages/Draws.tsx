@@ -2,7 +2,8 @@ import { useState } from "react";
 import { deleteDoc, doc } from "firebase/firestore";
 import { RefreshCw, Trash2 } from "lucide-react";
 import { db } from "../services/firebase";
-import { dateLabel, useCollection } from "../services/data";
+import { dateLabel } from "../services/data";
+import { useDrawHistory, useLiveDrawIds } from "../services/useDrawHistory";
 import {
   lotteries,
   periods,
@@ -19,9 +20,9 @@ import {
   useAction,
 } from "../components/ui";
 export default function Draws() {
-  const [count, setCount] = useState(100);
-  const state = useCollection("resultats", "date", count),
-    action = useAction();
+  const [opened, setOpened] = useState(false);
+  const state = useDrawHistory(opened);
+  const action = useAction();
   const {
     proposals,
     warnings,
@@ -31,6 +32,15 @@ export default function Draws() {
     setAutomatic,
     refresh,
   } = useOfficial();
+  const live = useLiveDrawIds(
+    state.hasHistory && !state.error
+      ? []
+      : loading
+        ? null
+        : proposals.map((p) => p.id).filter((id) => !published.has(id)),
+  );
+  const isPublished = (id: string) =>
+    published.has(id) || live.has(id) || state.rows.some((r) => r.id === id);
   return (
     <>
       {action.feedback}
@@ -76,18 +86,12 @@ export default function Draws() {
               </div>
               <button
                 className="primary"
-                disabled={
-                  action.busy ||
-                  published.has(p.id) ||
-                  state.rows.some((r) => r.id === p.id)
-                }
+                disabled={action.busy || isPublished(p.id)}
                 onClick={() =>
                   void action.run(() => publishOfficial(p), "Tirage publié")
                 }
               >
-                {published.has(p.id) || state.rows.some((r) => r.id === p.id)
-                  ? "Publié"
-                  : "Publier"}
+                {isPublished(p.id) ? "Publié" : "Publier"}
               </button>
             </article>
           ))}
@@ -99,7 +103,12 @@ export default function Draws() {
           <ManualResult key={code} code={code} name={name} />
         ))}
       </div>
-      <details className="draw-history">
+      <details
+        className="draw-history"
+        onToggle={(e) => {
+          if (e.currentTarget.open) setOpened(true);
+        }}
+      >
         <summary>Historique des tirages</summary>
 
         <Panel title="Historique des tirages">
@@ -147,9 +156,7 @@ export default function Draws() {
               </tbody>
             </table>
           </div>
-          {state.rows.length === count && (
-            <button onClick={() => setCount(count + 100)}>Charger plus</button>
-          )}
+          {state.more && <button onClick={state.loadMore}>Charger plus</button>}
         </Panel>
       </details>
     </>

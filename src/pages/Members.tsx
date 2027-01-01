@@ -33,7 +33,7 @@ import {
   useVipClock,
   type Membership,
 } from "../services/memberVipBadge";
-import { useVipHistory } from "../services/useVipHistory";
+import { usePaymentRange, useVipHistory } from "../services/useVipHistory";
 import { useMemberDirectory } from "../services/MemberDirectory";
 import LineChart from "../components/TrendChart";
 import Calendar from "../components/Calendar";
@@ -147,25 +147,12 @@ function Users() {
       window.removeEventListener("pagehide", rememberScroll);
     };
   }, [state.loading, state.error, state.rows, state.list]);
-  const [historyRevision, setHistoryRevision] = useState(0);
-  const { history, error: historyError } = useVipHistory(historyRevision);
   const now = useVipClock(state.rows);
   const {
     tiers,
     loading: badgesLoading,
     error: badgeError,
   } = useVipBadgeTiers();
-  function membershipAt(member: Row, asOf: number) {
-    return memberVipBadge(
-      member,
-      history && (history.get(member.id) ?? []),
-      tiers,
-      asOf,
-    );
-  }
-  const membership = new Map(
-    state.rows.map((member) => [member.id, membershipAt(member, now)]),
-  );
   const vipCount = state.rows.filter((r) => isVip(r, now)).length;
   const rows = state.rows
     .filter(
@@ -176,6 +163,12 @@ function Users() {
         (filter === "all" || (filter === "vip") === isVip(r, now)),
     )
     .sort((a, b) => compareMembers(a, b, sort, now));
+  const history = useVipHistory(rows, selected?.id);
+  const historyError = history.error;
+  function membershipAt(member: Row) {
+    return memberVipBadge(member, history.receipts(member.id), tiers, now);
+  }
+  const membership = new Map(rows.map((r) => [r.id, membershipAt(r)]));
   const open = (r: Row, payment = false) => {
     setInitialPayment(payment);
     setSelected(r);
@@ -214,34 +207,38 @@ function Users() {
   );
   const refresh = () => {
     state.refresh();
-    setHistoryRevision((revision) => revision + 1);
     setActionsOpen(false);
   };
   const exportDisabled =
     action.busy ||
     state.loading ||
     !!state.error ||
-    !history ||
+    history.loading ||
+    !!history.error ||
     badgesLoading ||
     !rows.length;
   const exportRows = () => {
     setActionsOpen(false);
     const exportedAt = Date.now();
-    void action.run(
-      () =>
-        exportMembers(
-          rows.map((row) => {
-            const member = membershipAt(row, exportedAt);
-            return {
-              ...row,
-              vipDuration: member.duration,
-              vipBadge: member.tier?.name,
-            };
-          }),
-          exportedAt,
-        ),
-      "",
-    );
+    void action.run(async () => {
+      const receipts = await history.forExport(rows.map((r) => r.id));
+      return exportMembers(
+        rows.map((row) => {
+          const member = memberVipBadge(
+            row,
+            receipts.get(row.id) ?? [],
+            tiers,
+            exportedAt,
+          );
+          return {
+            ...row,
+            vipDuration: member.duration,
+            vipBadge: member.tier?.name,
+          };
+        }),
+        exportedAt,
+      );
+    }, "");
   };
   return (
     <div className="members-directory">
@@ -363,6 +360,7 @@ function Users() {
         </div>
       )}
       <div
+        ref={history.container}
         className={`members-results ${view === "cards" ? "cards-view" : "list-view"}`}
       >
         {view === "list" && (
@@ -373,8 +371,8 @@ function Users() {
             <span>Actions</span>
           </div>
         )}
-        {rows.map((r) => (
-          <article className="member-card" key={r.id}>
+        {rows.map((r, index) => (
+          <article className="member-card" key={r.id} data-member-index={index}>
             <div className="member-card-top">
               <MemberAvatar
                 row={r}
@@ -442,7 +440,9 @@ function Users() {
         >
           <MemberEditor
             row={selectedMember}
-            membership={membership.get(selectedMember.id)}
+            membership={membershipAt(selectedMember)}
+            receipts={history.receipts(selectedMember.id)}
+            historyError={historyError}
             initialPayment={initialPayment}
           />
         </Modal>
@@ -518,10 +518,14 @@ function CopyValue({ value, label }: { value: string; label: string }) {
 function MemberEditor({
   row,
   membership,
+  receipts,
+  historyError,
   initialPayment = false,
 }: {
   row: Row;
   membership?: Membership;
+  receipts: Row[] | null;
+  historyError: string;
   initialPayment?: boolean;
 }) {
   const [editing, setEditing] = useState(false);
@@ -552,6 +556,8 @@ function MemberEditor({
       {plan ? (
         <CurrentPlan
           row={row}
+          receipts={receipts}
+          historyError={historyError}
           duration={membership?.duration ?? "—"}
           renew={() => setPlan(false)}
           adjust={() => {
@@ -1025,18 +1031,8 @@ function Transactions() {
           59,
           59,
         );
-  const state = useCollection(
-    "payment_transactions",
-    "created_at",
-    0,
-    start.getTime(),
-    "",
-    "",
-    revision,
-  );
-  const records = state.rows.filter(
-    (r) => (asDate(r.created_at)?.getTime() || 0) <= finish.getTime(),
-  );
+  const state = usePaymentRange(start.getTime(), finish.getTime(), revision);
+  const records = state.rows;
   const cancelled = new Map(
     records
       .filter(
@@ -1153,7 +1149,10 @@ function Transactions() {
           <button
             aria-label="Actualiser les paiements"
             title="Actualiser les paiements"
-            onClick={() => setRevision((v) => v + 1)}
+            onClick={() => {
+              state.refresh();
+              setRevision((v) => v + 1);
+            }}
           >
             <RefreshCw size={18} />
           </button>
@@ -1546,26 +1545,22 @@ function ReceiptDownload({
 }
 function CurrentPlan({
   row,
+  receipts,
+  historyError,
   duration,
   renew,
   adjust,
   cancel,
 }: {
   row: Row;
+  receipts: Row[] | null;
+  historyError: string;
   duration: string;
   renew: () => void;
   adjust: () => void;
   cancel: () => void;
 }) {
-  const transactions = useCollection(
-    "payment_transactions",
-    "",
-    0,
-    0,
-    "user_uid",
-    row.id,
-  );
-  const latest = [...transactions.rows]
+  const latest = (receipts ?? [])
     .filter((r) => ["subscription", "renewal"].includes(r.transaction_type))
     .sort(
       (a, b) =>
@@ -1601,7 +1596,7 @@ function CurrentPlan({
         </button>
         <button onClick={adjust}>Modifier le plan actuel</button>
         {latest && <ReceiptDownload row={latest} />}
-        <Status loading={transactions.loading} error={transactions.error} />
+        <Status loading={!receipts && !historyError} error={historyError} />
         <button className="danger" onClick={cancel}>
           Annuler paiement / abonnement
         </button>

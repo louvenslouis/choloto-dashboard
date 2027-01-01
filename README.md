@@ -63,6 +63,16 @@ Trois comptes distincts signalant le même statut déclenchent une suspension de
 
 Pour l’activation, attendre que l’index de groupe de collections `body.uid` soit prêt. Depuis `choloto app/firebase`, les cibles concernées sont les règles Firestore, `communityMedia`, `syncCommunityVisibility`, `onCommunityReportCreated` et, pour le service historique, `communityStories`. La version du dashboard qui authentifie l’accès aux médias masqués et la mise à jour Flutter complètent cette évolution.
 
+## Cadeaux
+
+**Paramètres → Cadeaux → Modifier les cadeaux** permet de modifier les six illustrations, les noms français, anglais et créoles, les prix HTG et USD, les minimums et les options actives. Seules les gourdes sont activées par défaut. Le montant libre commence à 250 HTG ou à 5 USD lorsque les dollars sont activés.
+
+Les comptes et bénéficiaires restent gérés dans **Support → Bot du service client → Informations de paiement**. Publier le moyen de paiement, puis le choisir dans la liste de sa devise. Les tarifs VIP restent indépendants. L’application affiche les instructions de transfert manuel.
+
+À chaque ouverture, l’application et l’éditeur consultent les documents publics `giftSettings/config` et `support_bot/config`. Le catalogue ne conserve que les identifiants des moyens de paiement. Si le catalogue est absent, les valeurs initiales de [gifts.json](src/services/gifts.json) s’appliquent avec le moyen MonCash actif en gourdes. Un moyen désactivé, supprimé ou de devise différente rend la devise concernée indisponible. Seul un administrateur peut enregistrer une nouvelle révision du catalogue.
+
+La mise en service nécessite la règle Firestore de `giftSettings/config` du dépôt **choloto app** avant les nouvelles versions de l’application et du dashboard. L’éditeur préserve les documents du bot et des abonnements.
+
 ## Utilisateurs de l’application
 
 Le tableau de bord utilise la session Firebase de l’administrateur. Il ne demande aucune autorisation Google Analytics. Le compteur des profils actifs lit le champ existant `user.engagement.lastActiveDay`, indépendamment des visites.

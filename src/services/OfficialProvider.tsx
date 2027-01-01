@@ -59,13 +59,18 @@ export function OfficialProvider({
     pending = useRef(false),
     active = useRef(false);
   const refresh = useCallback(async () => {
-    if (pending.current) return;
+    const canRead = () =>
+      active.current &&
+      auth.currentUser?.uid === uid &&
+      (auto.current || document.visibilityState === "visible");
+    if (pending.current || !canRead()) return;
+    const started = Date.now();
     pending.current = true;
     lastSuccess.current = 0;
     setLoading(true);
     try {
       const result = await fetchOfficial();
-      if (!active.current || auth.currentUser?.uid !== uid) return;
+      if (!canRead()) return;
       setProposals(result.proposals);
       setWarnings(result.warnings);
       if (!result.proposals.length) return;
@@ -103,7 +108,7 @@ export function OfficialProvider({
           setPublished(new Set(ids));
         }
       }
-      if (!result.warnings.length) lastSuccess.current = Date.now();
+      if (!result.warnings.length) lastSuccess.current = started;
     } catch (error) {
       if (active.current)
         setWarnings((previous) => [
@@ -120,13 +125,15 @@ export function OfficialProvider({
     active.current = true;
     let timer: number;
     const poll = () => {
-      void refresh();
-      timer = window.setTimeout(poll, refreshInterval);
+      // The user or a resumed tab may have checked since this timer was set.
+      const remaining = lastSuccess.current + refreshInterval - Date.now();
+      if (remaining <= 0) void refresh();
+      timer = window.setTimeout(
+        poll,
+        remaining > 0 ? remaining : refreshInterval,
+      );
     };
-    // Returning to Tirages should neither re-read fresh history nor delay its next check.
-    const remaining = lastSuccess.current + refreshInterval - Date.now();
-    if (remaining > 0) timer = window.setTimeout(poll, remaining);
-    else poll();
+    poll();
     const wake = () => {
       if (
         document.visibilityState === "visible" &&
@@ -145,7 +152,10 @@ export function OfficialProvider({
     auto.current = value;
     setAutomaticState(value);
     localStorage.setItem(key, String(value));
-    if (value) void refresh();
+    if (value) {
+      lastSuccess.current = 0;
+      void refresh();
+    }
   }
   return (
     <Context.Provider

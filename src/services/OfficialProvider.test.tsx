@@ -57,6 +57,11 @@ const click = (label: string) =>
   });
 const advance = (ms: number) =>
   act(async () => vi.advanceTimersByTimeAsync(ms));
+const visibility = (state: DocumentVisibilityState) =>
+  act(async () => {
+    vi.spyOn(document, "visibilityState", "get").mockReturnValue(state);
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -65,6 +70,7 @@ beforeEach(() => {
   history.mockResolvedValue({ docs: [] });
 });
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.useRealTimers();
   localStorage.clear();
 });
@@ -104,6 +110,100 @@ it("préserve le mode automatique Flutter hors Tirages et la détection des anci
   await click("Accueil");
   await advance(interval);
   expect(history).toHaveBeenCalledTimes(2);
+});
+
+it("repart du dernier contrôle manuel au lieu de relire l’historique à l’ancienne échéance", async () => {
+  await open();
+  await click("Tirages");
+  await advance(interval - 1);
+  await click("Actualiser");
+  await advance(1);
+  expect(history).toHaveBeenCalledTimes(2);
+  await advance(interval - 1);
+  expect(history).toHaveBeenCalledTimes(3);
+});
+
+it("suspend les contrôles manuels masqués et rattrape une seule fois au retour", async () => {
+  await open();
+  await click("Tirages");
+  await visibility("hidden");
+  await advance(2 * interval - 1);
+  expect(fetchOfficial).toHaveBeenCalledTimes(1);
+  expect(history).toHaveBeenCalledTimes(1);
+  await visibility("visible");
+  await advance(1);
+  expect(history).toHaveBeenCalledTimes(2);
+  await click("Accueil");
+  await advance(interval);
+  await visibility("visible");
+  await click("Actualiser");
+  expect(fetchOfficial).toHaveBeenCalledTimes(2);
+});
+
+it("vérifie immédiatement l’activation et continue à publier en arrière-plan", async () => {
+  await open();
+  await click("Tirages");
+  await advance(interval - 1);
+  await click("Auto");
+  await click("Accueil");
+  expect(history).toHaveBeenCalledTimes(2);
+  expect(publish).toHaveBeenCalledTimes(1);
+  await visibility("hidden");
+  await advance(1);
+  expect(history).toHaveBeenCalledTimes(2);
+  const next = { ...proposal, id: "next" };
+  fetchOfficial.mockResolvedValueOnce({ proposals: [next], warnings: [] });
+  await advance(interval - 1);
+  expect(history).toHaveBeenCalledTimes(3);
+  expect(publish).toHaveBeenLastCalledWith(next, true);
+  await visibility("visible");
+  expect(history).toHaveBeenCalledTimes(3);
+});
+
+it("réessaie après une erreur serveur sans publier à partir du cache", async () => {
+  localStorage.setItem("choloto-auto-publication-admin", "true");
+  history.mockRejectedValueOnce(new Error("hors ligne"));
+  await open();
+  expect(publish).not.toHaveBeenCalled();
+  await visibility("visible");
+  expect(history).toHaveBeenCalledTimes(2);
+  expect(publish).toHaveBeenCalledTimes(1);
+  await visibility("visible");
+  expect(history).toHaveBeenCalledTimes(2);
+});
+
+it("termine le contrôle en cours après activation et changement d’onglet sans le dupliquer", async () => {
+  let complete!: () => void;
+  history.mockReturnValueOnce(
+    new Promise((resolve) => {
+      complete = () => resolve({ docs: [] });
+    }),
+  );
+  await open();
+  await click("Tirages");
+  await click("Auto");
+  await click("Accueil");
+  await visibility("hidden");
+  await visibility("visible");
+  expect(publish).not.toHaveBeenCalled();
+  await act(async () => complete());
+  expect(history).toHaveBeenCalledTimes(1);
+  expect(publish).toHaveBeenCalledTimes(1);
+  expect(publish).toHaveBeenCalledWith(proposal, true);
+});
+
+it("rattrape un contrôle automatique retardé par la mise en veille une seule fois", async () => {
+  localStorage.setItem("choloto-auto-publication-admin", "true");
+  await open();
+  await visibility("hidden");
+  await advance(interval - 1);
+  vi.setSystemTime(Date.now() + interval);
+  await visibility("visible");
+  expect(history).toHaveBeenCalledTimes(2);
+  await advance(1);
+  expect(history).toHaveBeenCalledTimes(2);
+  await advance(interval - 1);
+  expect(history).toHaveBeenCalledTimes(3);
 });
 
 it("évite la lecture serveur quand on quitte Tirages pendant le chargement manuel", async () => {

@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, expect, it, vi } from "vitest";
 import Dashboard from "./Dashboard";
+import { MemberDirectoryProvider } from "../services/MemberDirectory";
 
 const { listen, reactions, activity } = vi.hoisted(() => ({
   listen: vi.fn(),
@@ -30,7 +31,10 @@ vi.mock("firebase/firestore", () => ({
   onSnapshot: listen,
 }));
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.clearAllMocks();
+});
 
 it("diffère les statistiques masquées sans relancer les abonnements au retour", async () => {
   let resize: (entries: { contentRect: { width: number } }[]) => void;
@@ -48,8 +52,12 @@ it("diffère les statistiques masquées sans relancer les abonnements au retour"
     id: "a",
     data: () => ({ date: new Date(Date.now() - 1000) }),
   };
-  listen.mockImplementation((path, receive) => {
-    receive({ docs: path === "bingo/date" ? [bingo] : [] });
+  listen.mockImplementation((path, options, callback) => {
+    const receive = typeof options === "function" ? options : callback;
+    receive({
+      metadata: { fromCache: false, hasPendingWrites: false },
+      docs: path === "bingo/date" ? [bingo] : [],
+    });
     return vi.fn();
   });
   reactions.mockResolvedValue({ a: { won: 1, lost: 0 } });
@@ -57,17 +65,22 @@ it("diffère les statistiques masquées sans relancer les abonnements au retour"
   await act(async () => {
     render(
       <MemoryRouter>
-        <Dashboard />
+        <MemberDirectoryProvider uid="admin">
+          <Dashboard />
+        </MemberDirectoryProvider>
       </MemoryRouter>,
     );
   });
   const stats = () =>
     listen.mock.calls
       .map(([path]) => path)
-      .filter((path) => /^(user|payment_transactions)\//.test(path));
+      .filter((path) => /^(user\/|payment_transactions)/.test(path));
   expect(stats()).toEqual([]);
   expect(reactions).not.toHaveBeenCalled();
   expect(activity).toHaveBeenCalledWith(["a"]);
+  expect(
+    listen.mock.calls.filter(([path]) => path === "bingo/date"),
+  ).toHaveLength(2);
   const show = async (width: number) => {
     fireEvent.click(
       screen.getByRole("button", {
@@ -79,7 +92,7 @@ it("diffère les statistiques masquées sans relancer les abonnements au retour"
   await show(376);
   expect(stats()).toEqual([
     "user/end_sub",
-    "payment_transactions/created_at",
+    "payment_transactions",
     "user/created_time",
   ]);
   expect(reactions).toHaveBeenCalledWith(["a"]);
@@ -87,4 +100,42 @@ it("diffère les statistiques masquées sans relancer les abonnements au retour"
   await show(376);
   expect(stats()).toHaveLength(3);
   expect(reactions).toHaveBeenCalledTimes(1);
+});
+
+it("reuses the newest ten Bingo while both statistics panels are off screen", async () => {
+  vi.stubGlobal(
+    "IntersectionObserver",
+    class {
+      observe() {}
+      disconnect() {}
+    },
+  );
+  const ids = Array.from({ length: 35 }, (_, i) => String(i));
+  listen.mockImplementation((path, receive) => {
+    receive({
+      docs:
+        path === "bingo/date"
+          ? ids.map((id) => ({ id, data: () => ({ date: new Date() }) }))
+          : [],
+    });
+    return vi.fn();
+  });
+  activity.mockResolvedValue({});
+  await act(async () => {
+    render(
+      <MemoryRouter>
+        <MemberDirectoryProvider uid="admin">
+          <Dashboard />
+        </MemberDirectoryProvider>
+      </MemoryRouter>,
+    );
+  });
+  expect(activity).toHaveBeenCalledWith(ids.slice(0, 10));
+  expect(
+    listen.mock.calls.filter(([path]) => path === "bingo/date"),
+  ).toHaveLength(1);
+  expect(
+    listen.mock.calls.some(([path]) => path.startsWith("payment_transactions")),
+  ).toBe(false);
+  expect(reactions).not.toHaveBeenCalled();
 });

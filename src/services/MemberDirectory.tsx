@@ -8,12 +8,16 @@ import {
 import { useMatch } from "react-router-dom";
 import { useCollection } from "./data";
 import { createMemberListViewStore } from "./memberListView";
+import { createPaymentHistory } from "./paymentHistory";
 
 const retention = 30 * 60_000;
 const Directory = createContext<
   | (ReturnType<typeof useCollection> & {
       refresh: () => void;
       list: ReturnType<typeof createMemberListViewStore>;
+      payments: ReturnType<typeof createPaymentHistory>;
+      subscribed: boolean;
+      revision: number;
     })
   | null
 >(null);
@@ -29,6 +33,8 @@ export function MemberDirectoryProvider({
   const [retained, setRetained] = useState(open);
   const [revision, setRevision] = useState(0);
   const [list] = useState(() => createMemberListViewStore(uid));
+  const [payments] = useState(createPaymentHistory);
+  useEffect(() => payments.reset, [payments]);
   const state = useCollection(
     open || retained ? "user" : null,
     "",
@@ -50,7 +56,17 @@ export function MemberDirectoryProvider({
 
   return (
     <Directory.Provider
-      value={{ ...state, list, refresh: () => setRevision((v) => v + 1) }}
+      value={{
+        ...state,
+        list,
+        payments,
+        revision,
+        subscribed: open || retained,
+        refresh: () => {
+          payments.reset();
+          setRevision((v) => v + 1);
+        },
+      }}
     >
       {children}
     </Directory.Provider>

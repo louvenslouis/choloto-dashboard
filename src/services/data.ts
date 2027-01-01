@@ -21,6 +21,7 @@ export function useCollection(
   equalField = "",
   equalValue = "",
   revision = 0,
+  through = 0,
 ) {
   const [state, setState] = useState<{
     rows: Row[];
@@ -37,6 +38,7 @@ export function useCollection(
         ...(sort ? [orderBy(sort, "desc")] : []),
         ...(count > 0 ? [limit(count)] : []),
         ...(after ? [where(sort, ">=", Timestamp.fromMillis(after))] : []),
+        ...(through ? [where(sort, "<=", Timestamp.fromMillis(through))] : []),
       ),
       (snapshot) =>
         setState({
@@ -46,7 +48,7 @@ export function useCollection(
         }),
       (error) => setState({ rows: [], loading: false, error: error.message }),
     );
-  }, [path, sort, count, after, equalField, equalValue, revision]);
+  }, [path, sort, count, after, equalField, equalValue, revision, through]);
   return state;
 }
 export function useDocument(path: string | null, confirmMissing = false) {

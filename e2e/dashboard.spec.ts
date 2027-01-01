@@ -316,8 +316,10 @@ test("retire le badge d’un VIP court quand son accès expire sur la page ouver
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.clock.install({ time: new Date("2028-02-01T12:00:00Z") });
-  await page.clock.pauseAt(new Date("2028-02-01T12:01:00Z"));
   await page.goto("/users?expiring-badge-fixture");
+  // Let React finish loading the lazy Members route before freezing its timers.
+  await page.locator(".member-card").first().waitFor();
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 500));
   const medal = page.getByRole("button", {
     name: "Ouvrir le badge Nouveau Membre CHOLOTO",
   });
@@ -337,8 +339,9 @@ test("grise la médaille conservée à l’expiration, y compris dans la fiche o
   page,
 }) => {
   await page.clock.install({ time: new Date("2028-02-01T12:00:00Z") });
-  await page.clock.pauseAt(new Date("2028-02-01T12:01:00Z"));
   await page.goto("/users?vip-duration-fixture&expiring-badge-fixture");
+  await page.locator(".member-card").first().waitFor();
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 500));
   const name = "Membre initié CHOLOTO";
   const opener = { name: `Ouvrir le badge ${name}` };
   const card = page

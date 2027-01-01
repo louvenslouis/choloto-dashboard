@@ -1,0 +1,14 @@
+{
+  "revision": 0,
+  "customEnabled": true,
+  "htg": { "enabled": true, "minimumMinor": 25000, "paymentMethodId": "moncash" },
+  "usd": { "enabled": false, "minimumMinor": 500, "paymentMethodId": "" },
+  "gifts": [
+    { "art": 0, "fr": "Rose", "en": "Rose", "cr": "Woz", "htgMinor": 25000, "usdMinor": 500, "enabled": true },
+    { "art": 1, "fr": "Cœur", "en": "Heart", "cr": "Kè", "htgMinor": 50000, "usdMinor": 1000, "enabled": true },
+    { "art": 2, "fr": "Étoile", "en": "Star", "cr": "Zetwal", "htgMinor": 75000, "usdMinor": 1500, "enabled": true },
+    { "art": 3, "fr": "Diamant", "en": "Diamond", "cr": "Dyaman", "htgMinor": 100000, "usdMinor": 2000, "enabled": true },
+    { "art": 4, "fr": "Couronne", "en": "Crown", "cr": "Kouwòn", "htgMinor": 150000, "usdMinor": 3000, "enabled": true },
+    { "art": 5, "fr": "Lion", "en": "Lion", "cr": "Lyon", "htgMinor": 250000, "usdMinor": 5000, "enabled": true }
+  ]
+}

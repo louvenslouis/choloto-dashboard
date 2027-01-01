@@ -106,6 +106,39 @@ const rows: Record<string, Record<string, unknown>[]> = {
     },
   ],
 };
+if (new URLSearchParams(location.search).has("gift-fixture")) {
+  rows.support_bot = [
+    {
+      id: "config",
+      paymentMethods: [
+        {
+          id: "htg-ref",
+          name: "MonCash",
+          currency: "HTG",
+          enabled: true,
+          account: "Compte test",
+          recipient: "Test",
+        },
+        {
+          id: "usd-ref",
+          name: "Zelle",
+          currency: "USD",
+          enabled: true,
+          account: "gift@example.invalid",
+          recipient: "Test",
+        },
+        {
+          id: "disabled",
+          name: "Cash App",
+          currency: "USD",
+          enabled: false,
+          account: "Disabled",
+          recipient: "Test",
+        },
+      ],
+    },
+  ];
+}
 if (new URLSearchParams(location.search).has("poster-fixture")) {
   const ago = (hours: number) => new Date(now.getTime() - hours * 3600000);
   rows.user.push({
@@ -298,6 +331,7 @@ export const or = (...filters: unknown[][]) => ["or", ...filters];
 export const orderBy = (...args: unknown[]) => args;
 export const limit = (...args: unknown[]) => args;
 export const startAfter = (...args: unknown[]) => ["startAfter", ...args];
+export const endAt = (...args: unknown[]) => ["endAt", ...args];
 export const Timestamp = {
   now: () => stamp,
   fromDate: (date: Date) => ({ toDate: () => date }),

@@ -3,7 +3,7 @@ import {
   useContext,
   useEffect,
   useMemo,
-  useRef,
+  type Ref,
   useState,
   type ReactNode,
 } from "react";
@@ -295,33 +295,28 @@ function LinkDetails({ links }: { links: PosterLink[] }) {
 }
 
 export default function PosterPanel({
+  panel,
+  enabled,
   today,
   payments,
 }: {
+  panel: Ref<HTMLElement>;
+  enabled: boolean;
   today: number;
   payments: { rows: Row[]; loading: boolean; error: string };
 }) {
   const [days, setDays] = useState(30);
   const [raw, setRaw] = useState(false);
-  const panel = useRef<HTMLElement>(null);
-  const [visible, setVisible] = useState(false);
-  useEffect(() => {
-    const observer = new ResizeObserver(([entry]) =>
-      setVisible(entry.contentRect.width > 0),
-    );
-    observer.observe(panel.current!);
-    return () => observer.disconnect();
-  }, []);
   const start = new Date(today);
   const since = start.setDate(start.getDate() - days + 1);
   const links = useCollection(
-    visible ? "posterShares" : null,
+    enabled ? "posterShares" : null,
     "created_at",
     0,
     since,
   );
   const visits = useCollection(
-    visible ? "posterVisits" : null,
+    enabled ? "posterVisits" : null,
     "opened_at",
     0,
     since,

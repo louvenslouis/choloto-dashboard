@@ -1,0 +1,150 @@
+.gift-collection,
+.gift-heading,
+.gift-toggle,
+.gift-pick {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.gift-collection {
+  gap: 12px;
+}
+.gift-art {
+  display: block;
+  width: 44px;
+  aspect-ratio: 1;
+  background-size: 300% 200%;
+}
+.gift-pick {
+  position: relative;
+  gap: 0;
+  flex-wrap: nowrap;
+}
+.gift-pick .gift-art {
+  width: 38px;
+}
+.gift-pick select {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+  opacity: 0;
+}
+.gift-pick:focus-within {
+  outline: 2px solid var(--primary);
+  border-radius: 8px;
+}
+.gift-heading {
+  justify-content: space-between;
+  margin-bottom: 6px;
+}
+.gift-heading .tabs {
+  margin: 0;
+}
+dialog:has(.gift-editor) {
+  max-height: calc(100dvh - 32px);
+}
+dialog:has(.gift-editor) > .modal-head {
+  margin-bottom: 8px;
+}
+dialog:has(.gift-editor) .form-actions {
+  position: sticky;
+  bottom: calc(-1 * var(--card-inset));
+  padding-block: 10px;
+  margin-top: 6px;
+  background: var(--panel);
+  z-index: 1;
+}
+.gift-editor input:not([type="checkbox"]),
+.gift-editor select {
+  padding-block: 8px;
+  min-width: 0;
+}
+.gift-editor {
+  border: 0;
+  min-width: 0;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 8px;
+}
+.gift-row {
+  display: grid;
+  grid-template-columns: 52px minmax(0, 2fr) repeat(2, minmax(0, 1fr)) 40px;
+  gap: 10px;
+  align-items: center;
+}
+.gift-columns {
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+.gift-price {
+  min-width: 0;
+}
+.gift-price span {
+  display: none;
+}
+.gift-editor input[type="checkbox"] {
+  width: 19px;
+  height: 19px;
+  justify-self: center;
+  cursor: pointer;
+  accent-color: var(--primary);
+}
+.gift-toggle {
+  font-weight: 600;
+  cursor: pointer;
+  min-height: 36px;
+}
+.gift-methods {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.gift-methods section {
+  min-width: 0;
+  display: grid;
+  gap: 6px;
+  background: var(--soft);
+  border-radius: 12px;
+  padding: 10px;
+}
+.gift-methods .field {
+  margin: 0;
+}
+@media (max-width: 600px) {
+  .gift-columns {
+    display: none;
+  }
+  .gift-row:not(.gift-columns) {
+    grid-template-columns: 52px minmax(0, 1fr) minmax(0, 1fr) 52px;
+    gap: 6px 8px;
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 10px;
+  }
+  .gift-row > input:not([type="checkbox"]) {
+    grid-column: 2 / 4;
+  }
+  .gift-row input[type="checkbox"] {
+    grid-row: 1;
+    grid-column: 4;
+  }
+  .gift-row .gift-price {
+    display: grid;
+    gap: 4px;
+    grid-column: span 2;
+  }
+  .gift-price span {
+    display: block;
+    color: var(--muted);
+    font-weight: 600;
+    font-size: 13px;
+  }
+  .gift-methods {
+    grid-template-columns: 1fr;
+  }
+  .gift-heading .tabs button {
+    padding: 8px;
+  }
+}

@@ -41,6 +41,8 @@ import {
 import { LuckyCross } from "../components/LuckyCross";
 import { auth } from "../services/firebase";
 import { asDate, dateLabel, useCollection, type Row } from "../services/data";
+import { useMemberDirectory } from "../services/MemberDirectory";
+import { usePaymentHistory } from "../services/useVipHistory";
 import { Status } from "../components/ui";
 const day = 86400000;
 const vipPeriods = [
@@ -59,9 +61,29 @@ export default function Dashboard() {
   const [now, setNow] = useState(() => new Date());
   const [statistics, setStatistics] = useState(false);
   const statsPanel = useRef<HTMLElement>(null);
+  const posterPanel = useRef<HTMLElement>(null);
   const [statsRequested, setStatsRequested] = useState(false);
   useEffect(() => {
-    // Defer the full history until first display. Reopening the tab reuses live data.
+    if (statsRequested) return;
+    // On desktop the panels can be laid out far below the initial viewport.
+    // A restored scroll position may land directly on the poster panel.
+    if ("IntersectionObserver" in window) {
+      const observer = new IntersectionObserver(
+        (entries) => {
+          if (
+            entries.some(
+              (entry) =>
+                entry.isIntersecting && entry.boundingClientRect.width > 0,
+            )
+          )
+            setStatsRequested(true);
+        },
+        { rootMargin: "120px 0px" },
+      );
+      observer.observe(statsPanel.current!);
+      if (posterPanel.current) observer.observe(posterPanel.current);
+      return () => observer.disconnect();
+    }
     const observer = new ResizeObserver(([entry]) => {
       if (!entry.contentRect.width) return;
       observer.disconnect();
@@ -69,7 +91,7 @@ export default function Dashboard() {
     });
     observer.observe(statsPanel.current!);
     return () => observer.disconnect();
-  }, []);
+  }, [statsRequested]);
   const [pendingOnly, setPendingOnly] = useState(false);
   const [horizon, setHorizon] = useState(30);
   const start = new Date(
@@ -83,23 +105,24 @@ export default function Dashboard() {
     now.getMonth(),
     now.getDate() - 29,
   ).getTime();
-  const vip = useCollection(
-    statsRequested ? "user" : null,
+  const directory = useMemberDirectory();
+  const reuseDirectory =
+    statsRequested && directory.subscribed && !directory.error;
+  const vipQuery = useCollection(
+    statsRequested && !reuseDirectory ? "user" : null,
     "end_sub",
     0,
     now.getTime(),
   );
-  const vipTransactions = useCollection(
-    statsRequested ? "payment_transactions" : null,
-    "created_at",
-    0,
-  );
-  const members = useCollection(
-    statsRequested ? "user" : null,
+  const vipTransactions = usePaymentHistory(statsRequested);
+  const memberQuery = useCollection(
+    statsRequested && !reuseDirectory ? "user" : null,
     "created_time",
     0,
     historyStart,
   );
+  const vip = reuseDirectory ? directory : vipQuery;
+  const members = reuseDirectory ? directory : memberQuery;
   const bingo = useCollection(
     "bingo",
     "date",
@@ -114,7 +137,15 @@ export default function Dashboard() {
   );
   const won = reactions?.won.reduce((total, count) => total + count, 0);
   const lost = reactions?.lost.reduce((total, count) => total + count, 0);
-  const recent = useCollection("bingo", "date", 10);
+  // Both lists use the same descending date order. Only reach further back
+  // when the dashboard window alone cannot supply the latest ten entries.
+  const useWindow = bingo.rows.length >= 10;
+  const latest = useCollection(
+    !bingo.loading && !useWindow ? "bingo" : null,
+    "date",
+    10,
+  );
+  const recent = useWindow ? bingo : latest;
   const payments = useCollection(
     "payment_requests",
     "",
@@ -173,7 +204,7 @@ export default function Dashboard() {
     setActivityCounts(null);
     setActivityError("");
     if (recent.loading || recent.error) return;
-    loadActivityCounts(recent.rows.map((row) => row.id))
+    loadActivityCounts(recent.rows.slice(0, 10).map((row) => row.id))
       .then((counts) => {
         if (active) setActivityCounts(counts);
       })
@@ -346,7 +377,10 @@ export default function Dashboard() {
         <button
           className={statistics ? "active" : ""}
           aria-pressed={statistics}
-          onClick={() => setStatistics(true)}
+          onClick={() => {
+            setStatsRequested(true);
+            setStatistics(true);
+          }}
         >
           <ChartNoAxesCombined size={16} /> Statistiques
         </button>
@@ -624,7 +658,12 @@ export default function Dashboard() {
           />
         </Stat>
       </section>
-      <PosterPanel today={start} payments={vipTransactions} />
+      <PosterPanel
+        panel={posterPanel}
+        enabled={statsRequested}
+        today={start}
+        payments={vipTransactions}
+      />
     </div>
   );
 }
