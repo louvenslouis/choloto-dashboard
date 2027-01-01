@@ -7,7 +7,8 @@ import {
 import { db } from "./firebase";
 import { callAdmin } from "./admin";
 
-export type AudienceDays = 1 | 7 | 30 | 90;
+export const audiencePeriods = [1, 7, 30, 90] as const;
+export type AudienceDays = (typeof audiencePeriods)[number];
 export type AudienceOverview = {
   visitors: number;
   signedIn: number;
@@ -41,9 +42,32 @@ export async function loadRealtime(signal: AbortSignal) {
 export async function loadAudience(
   days: AudienceDays,
   signal: AbortSignal,
-): Promise<AudienceOverview | null> {
+): Promise<
+  (AudienceOverview & { shorter?: Map<AudienceDays, AudienceOverview> }) | null
+> {
   const result = await report({ days }, signal);
   if (result?.visitors === null) return null;
+  const primary = parseOverview(result, days);
+  if (!result.shorter) return primary;
+  const shorter = new Map<AudienceDays, AudienceOverview>();
+  for (const period of audiencePeriods) {
+    if (period >= days || !result.shorter[period]) continue;
+    try {
+      const data = parseOverview(result.shorter[period], period);
+      if (data.visitors <= primary.visitors) shorter.set(period, data);
+    } catch {
+      // Optional periods can still be fetched separately, as on older servers.
+    }
+  }
+  return { ...primary, shorter };
+}
+
+function parseOverview(
+  result: Omit<AudienceOverview, "signedOut" | "trend"> & {
+    trend: { start: string; signedIn: number[]; signedOut: number[] };
+  },
+  days: AudienceDays,
+): AudienceOverview {
   const { visitors, signedIn, guests, newUsers, sessions, trend } = result;
   const start = new Date(trend?.start + "T00:00:00").getTime();
   if (

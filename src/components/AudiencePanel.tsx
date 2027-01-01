@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { LoaderCircle, UsersRound } from "lucide-react";
 import {
+  audiencePeriods,
   loadActiveProfiles,
   loadAudience,
   loadRealtime,
@@ -9,8 +10,14 @@ import {
 } from "../services/audience";
 import LineChart from "./TrendChart";
 
-const periods = [1, 7, 30, 90] as const;
 const format = (n?: number | null) => n?.toLocaleString("fr-HT") ?? "—";
+type Entry<T> = { data: T; time: number; refresh: Date };
+function fresh<T>(
+  entry: Entry<T> | undefined,
+  refresh: Date,
+): entry is Entry<T> {
+  return entry?.refresh === refresh && Date.now() - entry.time < 60_000;
+}
 
 function RecentUsers({ refresh }: { refresh: Date }) {
   const [count, setCount] = useState<number | null>(null);
@@ -45,11 +52,9 @@ export default function AudiencePanel({ refresh }: { refresh: Date }) {
   const panel = useRef<HTMLElement>(null);
   // Keep the four period reports in this panel only. Manual refresh bypasses them.
   const reports = useRef(
-    new Map<
-      AudienceDays,
-      { data: AudienceOverview | null; time: number; refresh: Date }
-    >(),
+    new Map<AudienceDays, Entry<AudienceOverview | null>>(),
   );
+  const profileCounts = useRef(new Map<AudienceDays, Entry<number>>());
   const [visible, setVisible] = useState(false);
   const [days, setDays] = useState<AudienceDays>(30);
   const [data, setData] = useState<AudienceOverview | null>();
@@ -69,18 +74,26 @@ export default function AudiencePanel({ refresh }: { refresh: Date }) {
     if (!visible) return;
     const controller = new AbortController();
     const { signal } = controller;
-    setProfiles(null);
     setFailed(false);
-    loadActiveProfiles(days, new Date()).then(
-      (count) => {
-        if (!signal.aborted) setProfiles(count);
-      },
-      () => {
-        if (!signal.aborted) setProfiles(null);
-      },
-    );
+    const active = profileCounts.current.get(days);
+    if (fresh(active, refresh)) setProfiles(active.data);
+    else {
+      setProfiles(null);
+      loadActiveProfiles(days, new Date()).then(
+        (count) => {
+          if (signal.aborted) return;
+          profileCounts.current.set(days, {
+            data: count,
+            time: Date.now(),
+            refresh,
+          });
+          setProfiles(count);
+        },
+        () => {},
+      );
+    }
     const cached = reports.current.get(days);
-    if (cached?.refresh === refresh && Date.now() - cached.time < 60_000) {
+    if (fresh(cached, refresh)) {
       setData(cached.data);
       return () => controller.abort();
     }
@@ -88,7 +101,11 @@ export default function AudiencePanel({ refresh }: { refresh: Date }) {
     loadAudience(days, signal)
       .then((result) => {
         if (signal.aborted) return;
-        reports.current.set(days, { data: result, time: Date.now(), refresh });
+        const time = Date.now();
+        reports.current.set(days, { data: result, time, refresh });
+        for (const [period, data] of result?.shorter ?? []) {
+          reports.current.set(period, { data, time, refresh });
+        }
         setData(result);
       })
       .catch(() => {
@@ -114,7 +131,7 @@ export default function AudiencePanel({ refresh }: { refresh: Date }) {
           role="group"
           aria-label="Période utilisateurs"
         >
-          {periods.map((period) => (
+          {audiencePeriods.map((period) => (
             <button
               key={period}
               type="button"

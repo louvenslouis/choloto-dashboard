@@ -5,7 +5,13 @@ import CommunitySwitch from "../components/CommunitySwitch";
 import PosterPanel from "../components/PosterPanel";
 import { useBingoReactionHistory } from "../services/bingoReactionHistory";
 import { vipPeriodStart, vipHistory } from "../services/vipHistory";
-import { useEffect, useState, type ReactNode, type CSSProperties } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+  type CSSProperties,
+} from "react";
 import { Link } from "react-router-dom";
 import {
   clearActivityCounts,
@@ -52,6 +58,18 @@ function readCleanedActivity(key: string): ActivityCounts {
 export default function Dashboard() {
   const [now, setNow] = useState(() => new Date());
   const [statistics, setStatistics] = useState(false);
+  const statsPanel = useRef<HTMLElement>(null);
+  const [statsRequested, setStatsRequested] = useState(false);
+  useEffect(() => {
+    // Defer the full history until first display. Reopening the tab reuses live data.
+    const observer = new ResizeObserver(([entry]) => {
+      if (!entry.contentRect.width) return;
+      observer.disconnect();
+      setStatsRequested(true);
+    });
+    observer.observe(statsPanel.current!);
+    return () => observer.disconnect();
+  }, []);
   const [pendingOnly, setPendingOnly] = useState(false);
   const [horizon, setHorizon] = useState(30);
   const start = new Date(
@@ -65,13 +83,23 @@ export default function Dashboard() {
     now.getMonth(),
     now.getDate() - 29,
   ).getTime();
-  const vip = useCollection("user", "end_sub", 0, now.getTime());
+  const vip = useCollection(
+    statsRequested ? "user" : null,
+    "end_sub",
+    0,
+    now.getTime(),
+  );
   const vipTransactions = useCollection(
-    "payment_transactions",
+    statsRequested ? "payment_transactions" : null,
     "created_at",
     0,
   );
-  const members = useCollection("user", "created_time", 0, historyStart);
+  const members = useCollection(
+    statsRequested ? "user" : null,
+    "created_time",
+    0,
+    historyStart,
+  );
   const bingo = useCollection(
     "bingo",
     "date",
@@ -82,7 +110,7 @@ export default function Dashboard() {
     bingo.rows,
     historyStart,
     now,
-    !bingo.loading && !bingo.error,
+    statsRequested && !bingo.loading && !bingo.error,
   );
   const won = reactions?.won.reduce((total, count) => total + count, 0);
   const lost = reactions?.lost.reduce((total, count) => total + count, 0);
@@ -463,7 +491,12 @@ export default function Dashboard() {
           </div>
         </section>
       </div>
-      <section className="legacy-stats" aria-label="Statistiques" tabIndex={0}>
+      <section
+        ref={statsPanel}
+        className="legacy-stats"
+        aria-label="Statistiques"
+        tabIndex={0}
+      >
         <Stat
           title="VIP actifs"
           value={metric(vip, validVip.length)}

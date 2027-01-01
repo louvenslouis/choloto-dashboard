@@ -7,6 +7,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { useMatch } from "react-router-dom";
 import {
   collection,
   getDocsFromServer,
@@ -52,10 +53,11 @@ export function OfficialProvider({
     [warnings, setWarnings] = useState<string[]>([]),
     [published, setPublished] = useState(new Set<string>()),
     [loading, setLoading] = useState(false);
+  const enabled = Boolean(useMatch("/tirages")) || automatic;
   const auto = useRef(automatic),
     lastSuccess = useRef(0),
     pending = useRef(false),
-    mounted = useRef(false);
+    active = useRef(false);
   const refresh = useCallback(async () => {
     if (pending.current) return;
     pending.current = true;
@@ -63,7 +65,7 @@ export function OfficialProvider({
     setLoading(true);
     try {
       const result = await fetchOfficial();
-      if (!mounted.current || auth.currentUser?.uid !== uid) return;
+      if (!active.current || auth.currentUser?.uid !== uid) return;
       setProposals(result.proposals);
       setWarnings(result.warnings);
       if (!result.proposals.length) return;
@@ -81,7 +83,7 @@ export function OfficialProvider({
           where("date", ">=", Timestamp.fromMillis(since)),
         ),
       );
-      if (!mounted.current || auth.currentUser?.uid !== uid) return;
+      if (!active.current || auth.currentUser?.uid !== uid) return;
       const ids = new Set<string>();
       for (const p of result.proposals)
         if (
@@ -92,30 +94,39 @@ export function OfficialProvider({
           ids.add(p.id);
       setPublished(ids);
       for (const p of result.proposals) {
-        if (!mounted.current || !auto.current || auth.currentUser?.uid !== uid)
+        if (!active.current || !auto.current || auth.currentUser?.uid !== uid)
           break;
         if (!ids.has(p.id)) {
           await publishOfficial(p, true);
+          if (!active.current || auth.currentUser?.uid !== uid) return;
           ids.add(p.id);
           setPublished(new Set(ids));
         }
       }
       if (!result.warnings.length) lastSuccess.current = Date.now();
     } catch (error) {
-      if (mounted.current)
+      if (active.current)
         setWarnings((previous) => [
           ...previous,
           `Publication automatique suspendue : ${errorMessage(error)}`,
         ]);
     } finally {
       pending.current = false;
-      if (mounted.current) setLoading(false);
+      if (active.current) setLoading(false);
     }
   }, [uid]);
   useEffect(() => {
-    mounted.current = true;
-    void refresh();
-    const timer = setInterval(() => void refresh(), refreshInterval);
+    if (!enabled) return;
+    active.current = true;
+    let timer: number;
+    const poll = () => {
+      void refresh();
+      timer = window.setTimeout(poll, refreshInterval);
+    };
+    // Returning to Tirages should neither re-read fresh history nor delay its next check.
+    const remaining = lastSuccess.current + refreshInterval - Date.now();
+    if (remaining > 0) timer = window.setTimeout(poll, remaining);
+    else poll();
     const wake = () => {
       if (
         document.visibilityState === "visible" &&
@@ -125,11 +136,11 @@ export function OfficialProvider({
     };
     document.addEventListener("visibilitychange", wake);
     return () => {
-      mounted.current = false;
-      clearInterval(timer);
+      active.current = false;
+      clearTimeout(timer);
       document.removeEventListener("visibilitychange", wake);
     };
-  }, [refresh]);
+  }, [refresh, enabled]);
   function setAutomatic(value: boolean) {
     auto.current = value;
     setAutomaticState(value);
